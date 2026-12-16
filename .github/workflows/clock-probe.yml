@@ -19,14 +19,6 @@ on:
           - all
           - arm64
           - x86_64
-      arm64_runner:
-        description: "Runner label for the arm64 job (macos-14 when macos-15 arm64 capacity is exhausted)"
-        required: false
-        default: macos-15
-        type: choice
-        options:
-          - macos-15
-          - macos-14
 
 permissions:
   contents: read
@@ -40,20 +32,122 @@ jobs:
         # Filtered by the `arch` input: GitHub cannot cancel one matrix job without cancelling the
         # whole run, so a single architecture must be selectable at dispatch time.
         arch: ${{ fromJSON(inputs.arch == 'arm64' && '["arm64"]' || inputs.arch == 'x86_64' && '["x86_64"]' || '["arm64","x86_64"]') }}
-    runs-on: ${{ matrix.arch == 'arm64' && (inputs.arm64_runner || 'macos-15') || 'macos-15-intel' }}
-    timeout-minutes: 40
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    # A cold x86_64 dependency cache (conda-forge + meson builds) plus the Rust kernel build needs
+    # more than the former 40-minute budget; warm-cache runs finish far sooner.
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Restore Intel x86_64 media dependencies cache
+        if: matrix.arch == 'x86_64'
+        id: deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/donby-deps-x86_64
+          # Keep in sync with build-dmg.yml so either workflow reuses the other's cache.
+          key: deps-x86_64-conda-ffmpeg-libass-bluray150-udfread120-v2
+
       - name: Install FFmpeg, libass, libbluray, libudfread & Rust toolchain
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install ffmpeg libass libbluray libudfread
+          if [ "${{ matrix.arch }}" = "x86_64" ]; then
+            # Homebrew on the Intel runner exhausted the whole 40-minute budget; mirror build-dmg.yml:
+            # prebuilt conda-forge FFmpeg/libass plus libudfread/libbluray built with meson.
+            DEPS_PREFIX="${HOME}/donby-deps-x86_64"
+            export PKG_CONFIG_PATH="${DEPS_PREFIX}/lib/pkgconfig"
+            check_x86_deps() {
+              for h in libavformat/avformat.h libavcodec/avcodec.h libavutil/avutil.h libswresample/swresample.h libswscale/swscale.h ass/ass.h libbluray/bluray.h udfread/udfread.h; do
+                test -f "${DEPS_PREFIX}/include/${h}" || return 1
+              done
+              for l in avformat avcodec avutil swresample swscale ass bluray udfread; do
+                test -e "${DEPS_PREFIX}/lib/lib${l}.dylib" || return 1
+              done
+              test -x "${DEPS_PREFIX}/bin/ffmpeg" || return 1
+              if otool -L "${DEPS_PREFIX}/lib/libbluray.dylib" "${DEPS_PREFIX}/lib/libudfread.dylib" | grep -qE "(/usr/local|/opt/homebrew)"; then
+                return 1
+              fi
+            }
+            if check_x86_deps; then
+              echo "Intel x86_64 media dependencies cache hit: all required headers, dylibs and ffmpeg are present."
+            else
+              echo "==> Installing prebuilt x86_64 FFmpeg & libass via conda-forge (micromamba)..."
+              MAMBA_BIN="${RUNNER_TEMP}/micromamba"
+              curl -fsSL "https://micro.mamba.pm/api/micromamba/osx-64/latest" | tar -xj -C "${RUNNER_TEMP}" bin/micromamba
+              mv "${RUNNER_TEMP}/bin/micromamba" "${MAMBA_BIN}"
+              "${MAMBA_BIN}" create -y -p "${DEPS_PREFIX}" -c conda-forge \
+                ffmpeg libass pkg-config meson ninja
+
+              echo "==> Building libudfread 1.2.0 & libbluray 1.5.0 into ${DEPS_PREFIX}..."
+              SRC_WORK="${RUNNER_TEMP}/videolan-src"
+              mkdir -p "${SRC_WORK}"
+              export PATH="${DEPS_PREFIX}/bin:${PATH}"
+              export CC="/usr/bin/clang"
+              export CXX="/usr/bin/clang++"
+              export MACOSX_DEPLOYMENT_TARGET="13.0"
+              export CFLAGS="-arch x86_64 -mmacosx-version-min=13.0"
+              export LDFLAGS="-arch x86_64 -mmacosx-version-min=13.0 -Wl,-headerpad_max_install_names"
+
+              curl -fsSL "https://code.videolan.org/videolan/libudfread/-/archive/1.2.0/libudfread-1.2.0.tar.gz" -o "${SRC_WORK}/libudfread.tar.gz"
+              tar -xzf "${SRC_WORK}/libudfread.tar.gz" -C "${SRC_WORK}"
+              meson setup "${SRC_WORK}/libudfread-1.2.0/build" "${SRC_WORK}/libudfread-1.2.0" \
+                --prefix="${DEPS_PREFIX}" --libdir=lib --buildtype=release -Ddefault_library=shared
+              meson compile -C "${SRC_WORK}/libudfread-1.2.0/build"
+              meson install -C "${SRC_WORK}/libudfread-1.2.0/build"
+
+              curl -fsSL "https://download.videolan.org/pub/videolan/libbluray/1.5.0/libbluray-1.5.0.tar.xz" -o "${SRC_WORK}/libbluray.tar.xz"
+              tar -xf "${SRC_WORK}/libbluray.tar.xz" -C "${SRC_WORK}"
+              meson setup "${SRC_WORK}/libbluray-1.5.0/build" "${SRC_WORK}/libbluray-1.5.0" \
+                --prefix="${DEPS_PREFIX}" --libdir=lib --buildtype=release -Ddefault_library=shared \
+                -Denable_tools=false -Denable_examples=false -Denable_docs=false -Dbdj_jar=disabled \
+                -Dembed_udfread=false -Dfreetype=disabled -Dfontconfig=disabled -Dlibxml2=disabled
+              meson compile -C "${SRC_WORK}/libbluray-1.5.0/build"
+              meson install -C "${SRC_WORK}/libbluray-1.5.0/build"
+
+              check_x86_deps
+              echo "Intel x86_64 media dependencies installed successfully."
+            fi
+            # Expose only the 8 media header/library families to clang so conda-forge's
+            # ncurses/iconv/zlib headers never shadow the macOS SDK.
+            ISO_PREFIX="${DEPS_PREFIX}/donby-prefix"
+            rm -rf "${ISO_PREFIX}"
+            mkdir -p "${ISO_PREFIX}/include" "${ISO_PREFIX}/lib"
+            for d in libavformat libavcodec libavutil libswresample libswscale ass libbluray udfread; do
+              ln -s "${DEPS_PREFIX}/include/${d}" "${ISO_PREFIX}/include/${d}"
+            done
+            for l in avformat avcodec avutil swresample swscale ass bluray udfread; do
+              for f in "${DEPS_PREFIX}/lib/lib${l}"*.dylib; do
+                test -e "${f}" && ln -s "${f}" "${ISO_PREFIX}/lib/$(basename "${f}")"
+              done
+            done
+            # Only ffmpeg goes on PATH (for the test-file generator); conda's python/pkg-config stay off it.
+            ISO_BIN="${DEPS_PREFIX}/donby-bin"
+            rm -rf "${ISO_BIN}"
+            mkdir -p "${ISO_BIN}"
+            ln -s "${DEPS_PREFIX}/bin/ffmpeg" "${ISO_BIN}/ffmpeg"
+            echo "${ISO_BIN}" >> "${GITHUB_PATH}"
+            echo "DONBY_DEPS_PREFIX=${ISO_PREFIX}" >> "${GITHUB_ENV}"
+            # conda-forge dylibs use @rpath install names (and depend on conda's zlib/iconv/etc.).
+            echo "DONBY_DEPS_RPATH=${DEPS_PREFIX}/lib" >> "${GITHUB_ENV}"
+          else
+            brew install ffmpeg libass libbluray libudfread
+          fi
           if ! command -v cargo >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
             echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
           fi
+
+      - name: Save Intel x86_64 media dependencies cache
+        if: matrix.arch == 'x86_64' && steps.deps-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/donby-deps-x86_64
+          key: deps-x86_64-conda-ffmpeg-libass-bluray150-udfread120-v2
 
       - name: Inspect audio output devices
         id: audio
@@ -68,6 +162,8 @@ jobs:
       - name: Install BlackHole virtual output device (fallback)
         if: steps.audio.outputs.has_output != 'true'
         continue-on-error: true
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           brew install --cask blackhole-2ch
           sudo killall coreaudiod || true

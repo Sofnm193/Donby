@@ -5,7 +5,8 @@
 # AudioQueue sample-time semantics with scripts/clock_probe_analyze.py.
 #
 # Usage: scripts/clock_probe_ci.sh [rate:seconds ...]   (default: 1.0:20 2.0:20 0.5:20 1.0:10)
-# Env:   DONBY_PROBE_OUT (default build_kernel/clock_probe), DONBY_DEPS_PREFIX (default brew --prefix)
+# Env:   DONBY_PROBE_OUT (default build_kernel/clock_probe), DONBY_DEPS_PREFIX (default brew --prefix),
+#        DONBY_DEPS_RPATH (optional extra runtime search dir, e.g. the real conda-forge lib dir on x86_64)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -41,8 +42,11 @@ for dep in ffmpeg libass libbluray libudfread; do
     if [ -d "$PREFIX/opt/$dep/include" ]; then INC+=(-I "$PREFIX/opt/$dep/include"); fi
     if [ -d "$PREFIX/opt/$dep/lib" ]; then LIBDIRS+=(-L "$PREFIX/opt/$dep/lib"); fi
 done
+# conda-forge dylibs use @rpath install names; Homebrew ones are absolute, so the rpath is harmless there.
+RPATHS=(-Wl,-rpath,"$PREFIX/lib")
+if [ -n "${DONBY_DEPS_RPATH:-}" ]; then RPATHS+=(-Wl,-rpath,"$DONBY_DEPS_RPATH"); fi
 clang -O2 "${INC[@]}" Sources/DonbyKernelC/*.c scripts/clock_probe_harness.c \
-    "${LIBDIRS[@]}" -ldonby_kernel \
+    "${LIBDIRS[@]}" "${RPATHS[@]}" -ldonby_kernel \
     -lavformat -lavcodec -lavutil -lswresample -lswscale -lass -lbluray -ludfread -lz \
     -framework CoreFoundation -framework CoreVideo -framework CoreGraphics -framework CoreMedia \
     -framework VideoToolbox -framework AudioToolbox -framework IOSurface -framework Security \
