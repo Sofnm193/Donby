@@ -19,6 +19,14 @@ on:
           - all
           - arm64
           - x86_64
+      arm64_runner:
+        description: "Runner label for the arm64 job (macos-14 when macos-15 arm64 capacity is exhausted)"
+        required: false
+        default: macos-15
+        type: choice
+        options:
+          - macos-15
+          - macos-14
 
 permissions:
   contents: read
@@ -32,7 +40,7 @@ jobs:
         # Filtered by the `arch` input: GitHub cannot cancel one matrix job without cancelling the
         # whole run, so a single architecture must be selectable at dispatch time.
         arch: ${{ fromJSON(inputs.arch == 'arm64' && '["arm64"]' || inputs.arch == 'x86_64' && '["x86_64"]' || '["arm64","x86_64"]') }}
-    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    runs-on: ${{ matrix.arch == 'arm64' && (inputs.arm64_runner || 'macos-15') || 'macos-15-intel' }}
     timeout-minutes: 40
 
     steps:
