@@ -10,6 +10,15 @@ on:
         required: false
         default: "1.0:20 2.0:20 0.5:20 1.0:10"
         type: string
+      arch:
+        description: "Runner architecture(s) to probe"
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - arm64
+          - x86_64
 
 permissions:
   contents: read
@@ -20,12 +29,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            os: macos-15
-          - arch: x86_64
-            os: macos-15-intel
-    runs-on: ${{ matrix.os }}
+        # Filtered by the `arch` input: GitHub cannot cancel one matrix job without cancelling the
+        # whole run, so a single architecture must be selectable at dispatch time.
+        arch: ${{ fromJSON(inputs.arch == 'arm64' && '["arm64"]' || inputs.arch == 'x86_64' && '["x86_64"]' || '["arm64","x86_64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 40
 
     steps:
