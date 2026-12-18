@@ -28,6 +28,7 @@
 - [decisions/005-zero-crate-rust-media-data-plane-2a.md](decisions/005-zero-crate-rust-media-data-plane-2a.md) — Architecture 2A: `URLSession` thin transport + zero-crate `KernelRust` `GlobalSlabPool`, full APFS sparse `media.bin` store, `4..8`-lane BDP scheduler, and companion pacer.
 - [decisions/006-intel-x64-and-hackintosh-support.md](decisions/006-intel-x64-and-hackintosh-support.md) — Intel older Mac & `x86_64` Hackintosh support: macOS 13 floor, discrete/iGPU Metal fixes, VT fallback + keyframe resync, strict multi-arch updater, and dual-arch CI.
 - [decisions/007-libbluray-udfread-and-strm-playback.md](decisions/007-libbluray-udfread-and-strm-playback.md) — Direct `libbluray`/`libudfread` linkage with 2048B custom-AVIO block streaming over Turbo and local `.strm` origin-path identity.
+- [decisions/008-windows-port-ui-layer-and-platform-abstraction.md](decisions/008-windows-port-ui-layer-and-platform-abstraction.md) — Windows port: C#/WinUI 3 UI over the frozen kernel C ABI (not Swift, not sink-to-Rust-first), P0 platform-abstraction extraction sequencing.
 
 ## 4. Changelog Shards (L2)
 - [changelog/v2.2.md](changelog/v2.2.md) — Active shard (`v2.2.25`–`v2.2.29`: Watch Party v2 architectural overhaul, 5-way blind audit hardening, live CF DO v2 deployment & 10/10 E2E verification, 27-language localization completion, overlay/transport/auto-advance fixes, and macOS 15 dylib-compat release gate + pure-Swift Mach-O pre-install guard).
