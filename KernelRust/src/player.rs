@@ -461,11 +461,38 @@ impl DKPlayer {
             || self.initial_open_seek_pending.load(Ordering::Acquire)
     }
 
+    /// Video frame queue depth by resolution: `>= 1440p`/`2560` width gets a tighter
+    /// budget (3) to bound GPU/VRAM usage for 4K HDR content; everything else gets 5.
+    /// Shared with `extra_hw_frames_for_decoder_open` below so the future Windows
+    /// D3D11VA decoder-open path (ADR-008 section 4.2.1,
+    /// docs/agent/local/WINDOWS_PORT_PLATFORM_ABSTRACTION.md section 4) applies the
+    /// identical threshold to codecpar's width/height instead of re-deriving its own
+    /// copy of this rule.
+    #[inline]
+    pub(crate) fn frame_queue_depth_for_resolution(width: i32, height: i32) -> usize {
+        if width >= 2560 || height >= 1440 { 3 } else { 5 }
+    }
+
     #[inline]
     pub(crate) fn max_video_frames(&self) -> usize {
         let w = self.video_width.load(Ordering::Relaxed);
         let h = self.video_height.load(Ordering::Relaxed);
-        if w >= 2560 || h >= 1440 { 3 } else { 5 }
+        Self::frame_queue_depth_for_resolution(w, h)
+    }
+
+    /// `extra_hw_frames` for a fixed-size D3D11VA decode texture-array pool (ADR-008
+    /// section 4.2.1): the decoder's own internal reference frames are not available to
+    /// hold onto past decode, so the pool must also cover `frame_queue_depth_for_resolution`
+    /// (this crate's video queue) + 1 (the frame actively being decoded) +
+    /// `max_held_by_renderer` (frames the Windows renderer is allowed to hold at once, e.g.
+    /// for a swapchain with more than one buffered frame). Not yet called anywhere --
+    /// VideoToolbox's CVPixelBuffer pool grows on demand, so macOS has never needed this;
+    /// this is scaffolding for the future Windows decoder-open path and has no effect on
+    /// macOS.
+    #[allow(dead_code)]
+    #[inline]
+    pub(crate) fn extra_hw_frames_for_decoder_open(width: i32, height: i32, max_held_by_renderer: usize) -> usize {
+        Self::frame_queue_depth_for_resolution(width, height) + 1 + max_held_by_renderer
     }
 
     pub(crate) fn clear_audio_pkt_history(&self) {
