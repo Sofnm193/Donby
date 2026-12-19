@@ -1,6 +1,6 @@
 # Kernel Sub-Module: Lifecycle, Demux, Tracks & C ABI
 
-> Last synced: `v2.2.3`
+> Last synced: `v2.2.30`
 
 ## 1. Module Responsibilities
 - `KernelRust/src/lib.rs`: Crate root, module declarations, `LOG_CALLBACK` / `LIVE_PLAYERS` registry, `dk_rust_forward_ffmpeg_log` (feeding thread-local open-error capture), `ReaderGuard`, URL normalization/redaction (`normalize_path_or_url`, `redact_url_for_log`).
@@ -20,8 +20,8 @@
 - `KernelRust/src/platform/unix.rs`: macOS/Linux PAL backend -- `physical_memory_bytes` (`sysctlbyname("hw.memsize")`), `is_byte_range_allocated`/`enumerate_allocated_extents` (Darwin `SEEK_DATA`/`SEEK_HOLE` sparse-file queries, re-exported by `net/mod.rs`), `is_local_path`, `ca_bundle_candidates`, `set_process_env` (POSIX `setenv`, used by `tls.rs`), and `default_cjk_font` (`PingFang SC`, used by `subtitle/mod.rs`/`ass_style.rs`/`compositor.rs`).
 - `KernelRust/src/platform/windows.rs`: Windows PAL backend -- scaffolding only, not yet wired into any build target or tested. `physical_memory_bytes` (`GlobalMemoryStatusEx`), `is_local_path` (drive-letter/UNC/long-path), `set_process_env` (`SetEnvironmentVariableW`), `default_cjk_font` (`Microsoft YaHei`); `is_byte_range_allocated`/`enumerate_allocated_extents` are `TODO(windows-port)` stubs returning the degraded-but-safe "unsupported" result pending `FSCTL_QUERY_ALLOCATED_RANGES`.
 - `KernelRust/src/abi.rs`: Frozen C ABI `#[repr(C)]` structs/enums, compile-time size/align assertions, `offset_of!` tests, `DKGpuColorUniforms::default_sdr()`, and C-string helpers (`cchar_array_to_string`, `write_str_to_cchar`).
-- `KernelRust/src/ffi.rs`: `extern "C"` bindings for `dk_ffi_shim.c` and `libass`, plus RAII wrappers (`AvPacket`, `AvFrame`, `OwnedPixelBuffer`).
-- `Sources/DonbyKernelC/include/donby_kernel.h`: Frozen C ABI header declaring 7 `#[repr(C)]` structs/enums and 39 `dk_*` functions (including `dk_player_is_seeking`).
+- `KernelRust/src/ffi.rs`: `extern "C"` bindings for `dk_ffi_shim.c` and `libass`, plus RAII wrappers (`AvPacket`, `AvFrame`, `OwnedNativeFrame` -- renamed from `OwnedPixelBuffer` per ADR-008 4.1, still backed by `NativeFrameRef`/the `dk_shim_retain_pixbuf`/`dk_shim_release_pixbuf` C shims).
+- `Sources/DonbyKernelC/include/donby_kernel.h`: Frozen C ABI header (on Apple; unchanged -- 7 `#[repr(C)]` structs/enums, 39 `dk_*` functions, including `dk_player_is_seeking`). Per ADR-008 4.1, `dk_player_acquire_frame`/`dk_extract_video_thumbnail`/`dk_thumbnailer_extract*` now return the `cfg`-typedef'd `DKNativeFrameRef`/`DKNativeImageRef` (= `CVPixelBufferRef`/`CGImageRef` on Apple); a `#if !defined(__APPLE__)` block adds `DKFrameKind`/`DKFrameDesc`/`DKImageDesc` and `dk_frame_get_desc`/`dk_frame_release`/`dk_player_set_d3d11_device`/`dk_image_get_desc`/`dk_image_release` as declarations-only Windows scaffolding (no implementation yet, pending the hw-decode backend step).
 - `Sources/DonbyKernelC/dk_ffi_shim_internal.h`: Internal pure C11 header declaring `DKShimStreamMeta`, callback typedefs, and prototypes for all `dk_shim_*` and `dk_disc_*` entrypoints across the C11 units.
 - `Sources/DonbyKernelC/dk_ffi_disc_internal.h`: Private C11 header declaring `DKDiscContext`, `DKDiscBlockSrc`, `DKDiscVobSeg`, and cross-unit DVD/block-reader helpers.
 - `Sources/DonbyKernelC/dk_ffi_disc.c`: Blu-ray `.iso`/`BDMV` `libbluray` integration (`bd_open_disc`/`bd_open_stream`), AACS/BD+ fast-fail error reporting, longest-title & chapter/language extraction, sector-16 ISO/UDF probe for extensionless custom AVIO streams, disc `AVIOContext` + PTS-offset normalization + `bd_seek_time` fallback, and `.iso`/`BDMV`/`VIDEO_TS` thumbnail input opener.

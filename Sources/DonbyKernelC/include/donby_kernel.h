@@ -1,8 +1,22 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+
+// ADR-008 section 4.1: on Apple platforms this expands to exactly
+// CVPixelBufferRef / CGImageRef (zero behavior change, no Swift-side
+// changes needed). On Windows these are opaque struct pointers backed by
+// an AVFrame-ref-counted DKFrame/DKImage (not yet implemented -- the
+// dk_frame_*/dk_image_* accessors below are declarations-only scaffolding
+// pending the D3D11VA hardware-decode backend work).
+#if defined(__APPLE__)
 #include <CoreVideo/CoreVideo.h>
 #include <CoreGraphics/CoreGraphics.h>
+typedef CVPixelBufferRef DKNativeFrameRef;
+typedef CGImageRef       DKNativeImageRef;
+#else
+typedef struct DKFrame* DKNativeFrameRef;
+typedef struct DKImage* DKNativeImageRef;
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -189,7 +203,35 @@ double    dk_player_get_secondary_subtitle_time_scale(DKPlayer* player);
 int       dk_player_get_chapter_count(DKPlayer* player);
 bool      dk_player_get_chapter_info(DKPlayer* player, int ordinal, DKChapterInfo* out_info);
 
-CVPixelBufferRef dk_player_acquire_frame(DKPlayer* player, double* out_pts, DKGpuColorUniforms* out_color);
+DKNativeFrameRef dk_player_acquire_frame(DKPlayer* player, double* out_pts, DKGpuColorUniforms* out_color);
+
+#if !defined(__APPLE__)
+// Windows-only frame descriptor accessors (ADR-008 4.1). Declarations only --
+// not implemented or wired into any build target yet; lands with the D3D11VA
+// hardware-decode backend work (see docs/agent/local/WINDOWS_PORT_PLATFORM_ABSTRACTION.md 4.1/4.2).
+typedef enum {
+    DK_FRAME_D3D11    = 1, // hw passthrough: one slice of an ID3D11Texture2D texture array
+    DK_FRAME_CPU_NV12 = 2, // software decode, 8-bit
+    DK_FRAME_CPU_P010 = 3  // software decode, 10-bit
+} DKFrameKind;
+
+typedef struct {
+    uint32_t struct_size; // for future ABI versioning
+    int32_t  kind;        // DKFrameKind
+    int32_t  width, height;
+    void*    d3d11_texture; // ID3D11Texture2D*, valid only when kind == DK_FRAME_D3D11
+    uint32_t array_slice;
+    const uint8_t* planes[2]; // valid only for CPU_* kinds
+    int32_t  strides[2];
+} DKFrameDesc;
+
+bool dk_frame_get_desc(DKNativeFrameRef frame, DKFrameDesc* out);
+void dk_frame_release(DKNativeFrameRef frame);
+
+// Lets the decoder and renderer share one D3D11 device so hw-decoded textures
+// can be handed to the renderer with zero copy.
+void dk_player_set_d3d11_device(DKPlayer* player, void* id3d11_device);
+#endif
 void      dk_player_notify_metal_first_frame(DKPlayer* player);
 void      dk_player_sync_subtitle_rgba(DKPlayer* player, double pts, int32_t canvas_w, int32_t canvas_h, uint64_t last_serial, DKSubtitleRgbaCallback callback, void* context);
 
@@ -201,7 +243,7 @@ double        dk_player_get_buffered_duration(DKPlayer* player);
 void          dk_player_get_stats(DKPlayer* player, DKRuntimeStats* out_stats);
 int32_t       dk_player_copy_last_open_error(const DKPlayer* player, char* out_buf, int32_t buf_len);
 
-CGImageRef    dk_extract_video_thumbnail(const char* file_path_or_url, double target_sec);
+DKNativeImageRef dk_extract_video_thumbnail(const char* file_path_or_url, double target_sec);
 
 // Persistent timeline preview thumbnailer (local/downloaded paths & DKChunkStore with optional on-demand chunk fetch)
 typedef struct DKThumbnailer DKThumbnailer;
@@ -216,8 +258,8 @@ bool           dk_thumbnailer_ensure_index(
     DKThumbnailFetchChunkFn fetch_chunk_cb,
     int32_t max_fetch_chunks
 );
-CGImageRef     dk_thumbnailer_extract(DKThumbnailer* thumb, double target_sec, int32_t max_width, double max_pts_delta_sec);
-CGImageRef     dk_thumbnailer_extract_with_fetch(
+DKNativeImageRef dk_thumbnailer_extract(DKThumbnailer* thumb, double target_sec, int32_t max_width, double max_pts_delta_sec);
+DKNativeImageRef dk_thumbnailer_extract_with_fetch(
     DKThumbnailer* thumb,
     double target_sec,
     int32_t max_width,
@@ -226,6 +268,19 @@ CGImageRef     dk_thumbnailer_extract_with_fetch(
     DKThumbnailFetchChunkFn fetch_chunk_cb,
     int32_t max_fetch_chunks
 );
+
+#if !defined(__APPLE__)
+// Windows-only image descriptor accessors (ADR-008 4.1). Declarations only --
+// same not-yet-implemented status as the frame descriptor block above.
+typedef struct {
+    uint32_t struct_size;
+    int32_t  width, height, stride;
+    const uint8_t* bgra;
+} DKImageDesc;
+
+bool dk_image_get_desc(DKNativeImageRef image, DKImageDesc* out);
+void dk_image_release(DKNativeImageRef image);
+#endif
 void           dk_thumbnailer_destroy(DKThumbnailer* thumb);
 
 // Zero-dependency Rust Media Data Plane (2A: GlobalSlabPool, sparse DKChunkStore, AVIO bridge & download assembler)

@@ -1,7 +1,7 @@
 use std::ffi::{c_char, c_int, c_void, CStr};
 
-pub type CVPixelBufferRef = *mut c_void;
-pub type CGImageRef = *mut c_void;
+pub type NativeFrameRef = *mut c_void;
+pub type NativeImageRef = *mut c_void;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

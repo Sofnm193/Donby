@@ -1,10 +1,10 @@
-use crate::abi::{CGImageRef, CVPixelBufferRef, DKGpuColorUniforms, DKPlayerState};
+use crate::abi::{NativeImageRef, NativeFrameRef, DKGpuColorUniforms, DKPlayerState};
 use crate::clock::{elapsed_since_ns, load_f64, steady_now_ns, store_f64};
 use crate::ffi::{
     dk_shim_close_codec, dk_shim_extract_thumbnail, dk_shim_is_eagain,
     dk_shim_is_eof, dk_shim_open_video_decoder, dk_shim_process_video_frame,
     dk_shim_receive_frame, dk_shim_send_packet, dk_shim_set_codec_skip_nonref,
-    dk_shim_unref_hw_ctx, AvFrame, OwnedPixelBuffer,
+    dk_shim_unref_hw_ctx, AvFrame, OwnedNativeFrame,
 };
 use crate::player::{DKPlayer, VideoFrameEntry};
 use crate::{emit_log, normalize_path_or_url};
@@ -32,7 +32,7 @@ pub(crate) unsafe extern "C" fn on_sw_format_selected_thunk(opaque: *mut c_void)
     }
 }
 
-pub(crate) unsafe fn extract_video_thumbnail(raw_url: &str, target_sec: f64) -> CGImageRef {
+pub(crate) unsafe fn extract_video_thumbnail(raw_url: &str, target_sec: f64) -> NativeImageRef {
     let path = normalize_path_or_url(raw_url);
     let Ok(cpath) = CString::new(path) else { return ptr::null_mut() };
     dk_shim_extract_thumbnail(cpath.as_ptr(), target_sec)
@@ -388,7 +388,7 @@ impl DKPlayer {
                     }
                     if let Ok(mut vq) = self.video_queue_mtx.lock() {
                         vq.frames.push_back(VideoFrameEntry {
-                            pixbuf: OwnedPixelBuffer(raw_pb),
+                            pixbuf: OwnedNativeFrame(raw_pb),
                             pts,
                             color,
                         });
@@ -426,7 +426,7 @@ impl DKPlayer {
         &self,
         out_pts: *mut f64,
         out_color: *mut DKGpuColorUniforms,
-    ) -> CVPixelBufferRef {
+    ) -> NativeFrameRef {
         let aq = self.audio_queue_ptr.load(Ordering::Acquire);
         if self.get_state() == DKPlayerState::Playing
             && !self.is_seeking()

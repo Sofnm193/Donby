@@ -2,7 +2,7 @@
 mod sub_async_worker;
 
 use crate::abi::{
-    CGImageRef, CVPixelBufferRef, DKChapterInfo, DKCustomIOAbortCallback, DKCustomIOCloseCallback,
+    NativeImageRef, NativeFrameRef, DKChapterInfo, DKCustomIOAbortCallback, DKCustomIOCloseCallback,
     DKCustomIOReadCallback, DKCustomIOSeekCallback, DKGpuColorUniforms, DKLogCallback,
     DKPlayerState, DKRuntimeStats, DKSubtitleInterval, DKSubtitleRgbaCallback,
     DKSubtitleStyleConfig, DKTrackInfo,
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn dk_player_acquire_frame(
     player: *mut DKPlayer,
     out_pts: *mut f64,
     out_color: *mut DKGpuColorUniforms,
-) -> CVPixelBufferRef {
+) -> NativeFrameRef {
     let guard = ReaderGuard::acquire(player);
     let Some(p) = guard.player else { return ptr::null_mut() };
     p.acquire_frame(out_pts, out_color)
@@ -517,7 +517,7 @@ unsafe fn copy_utf8_to_c_buf(src: &str, out_buf: *mut c_char, cap: usize) -> i32
 pub unsafe extern "C" fn dk_extract_video_thumbnail(
     file_path_or_url: *const c_char,
     target_sec: f64,
-) -> CGImageRef {
+) -> NativeImageRef {
     if file_path_or_url.is_null() {
         return ptr::null_mut();
     }

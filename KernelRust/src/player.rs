@@ -3,7 +3,7 @@ use crate::abi::{
     DKCustomIOSeekCallback, DKGpuColorUniforms, DKPlayerState, DKRuntimeStats,
 };
 use crate::clock::{load_f64, store_f64, ClockState, SpeedTracker};
-use crate::ffi::{dk_shim_avio_bytes_read, AvPacket, OwnedPixelBuffer};
+use crate::ffi::{dk_shim_avio_bytes_read, AvPacket, OwnedNativeFrame};
 use crate::net::avio_bridge::DKStreamBridge;
 use crate::subtitle::SubtitleEngine;
 use crate::vad::VadAudioRing;
@@ -38,7 +38,7 @@ pub(crate) struct AudioHistoryState {
 }
 
 pub(crate) struct VideoFrameEntry {
-    pub(crate) pixbuf: OwnedPixelBuffer,
+    pub(crate) pixbuf: OwnedNativeFrame,
     pub(crate) pts: f64,
     pub(crate) color: DKGpuColorUniforms,
 }
@@ -60,7 +60,7 @@ pub(crate) struct CustomIoSlot {
 
 pub(crate) struct VideoQueueState {
     pub(crate) frames: VecDeque<VideoFrameEntry>,
-    pub(crate) last_frame: Option<OwnedPixelBuffer>,
+    pub(crate) last_frame: Option<OwnedNativeFrame>,
     pub(crate) last_pts: f64,
     pub(crate) last_color: DKGpuColorUniforms,
     pub(crate) last_decoded_pts: f64,

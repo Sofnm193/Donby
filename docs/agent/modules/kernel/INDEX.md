@@ -12,7 +12,7 @@
 
 ## 2. File Inventory
 
-- `Sources/DonbyKernelC/include/donby_kernel.h` (**FROZEN C ABI**) — `dk_player_*` / `dk_*` public entrypoints (including `dk_player_get_rate`, `dk_player_is_seeking`, `dk_player_copy_last_open_error`, and persistent timeline `dk_thumbnailer_*`) plus `dk_net_*` 2A data plane & `dk_net_init_tls_ca`.
+- `Sources/DonbyKernelC/include/donby_kernel.h` (**FROZEN C ABI on Apple**) — `dk_player_*` / `dk_*` public entrypoints (including `dk_player_get_rate`, `dk_player_is_seeking`, `dk_player_copy_last_open_error`, and persistent timeline `dk_thumbnailer_*`) plus `dk_net_*` 2A data plane & `dk_net_init_tls_ca`. Per ADR-008 4.1, frame/image return types are now `DKNativeFrameRef`/`DKNativeImageRef` (`#if defined(__APPLE__)`: exactly `CVPixelBufferRef`/`CGImageRef`, zero behavior change; `#else`: opaque `DKFrame*`/`DKImage*`), plus Windows-only `DKFrameDesc`/`DKImageDesc`/`dk_frame_*`/`dk_image_*`/`dk_player_set_d3d11_device` declarations-only scaffolding (not implemented, not part of the macOS ABI).
 - `Sources/DonbyKernelC/dk_ffi_shim_internal.h` (pure C11 internal header) — shared `DKShimStreamMeta`, callback typedefs, and cross-unit `dk_shim_*` / `dk_disc_*` prototypes.
 - `Sources/DonbyKernelC/dk_ffi_disc_internal.h` (pure C11 internal header) — private `DKDiscContext`, `DKDiscBlockSrc`, `DKDiscVobSeg`, and block-source/DVD helper prototypes.
 - `Sources/DonbyKernelC/dk_ffi_disc.c` (pure C11) — Blu-ray `.iso` & `BDMV` adapter via `libbluray` (`bd_open_disc` / `bd_open_stream`), AACS/BD+ encryption fast-fail, longest-title & chapter/language extraction, sector-16 ISO/UDF probe for custom AVIO, disc `AVIOContext` + PTS-offset normalization, and `.iso`/`BDMV`/`VIDEO_TS` thumbnail opener.
@@ -47,7 +47,7 @@
     - `platform/unix.rs` — macOS/Linux backend: `physical_memory_bytes` (`sysctlbyname("hw.memsize")`), `is_byte_range_allocated`/`enumerate_allocated_extents` (Darwin `SEEK_DATA`/`SEEK_HOLE`), `is_local_path`, `ca_bundle_candidates`, `set_process_env` (POSIX `setenv`), `default_cjk_font` (`PingFang SC`).
     - `platform/windows.rs` — scaffolding only, not yet wired into any build target or tested: `physical_memory_bytes` (`GlobalMemoryStatusEx`), `is_local_path` (drive-letter/UNC/long-path), `set_process_env` (`SetEnvironmentVariableW`), `default_cjk_font` (`Microsoft YaHei`); `is_byte_range_allocated`/`enumerate_allocated_extents` are `TODO(windows-port)` stubs pending `FSCTL_QUERY_ALLOCATED_RANGES`.
   - `abi.rs` — `#[repr(C)]` ABI structs, `DKGpuColorUniforms::default_sdr()`, C-string helpers, `offset_of!` tests.
-  - `ffi.rs` — `extern "C"` bindings + RAII `Drop` wrappers (`AvPacket`, `AvFrame`, `OwnedPixelBuffer`).
+  - `ffi.rs` — `extern "C"` bindings + RAII `Drop` wrappers (`AvPacket`, `AvFrame`, `OwnedNativeFrame` -- renamed from `OwnedPixelBuffer` per ADR-008 4.1; retain/release still call the existing `dk_shim_*_pixbuf` shims).
   - `clock.rs` — Monotonic ns clock helpers, `ClockState`, `SpeedTracker`.
   - `dovi.rs` — `check_dovi_rpu_or_el` (`check_dovi_fel` & `pq_norm_to_nits` are `#[cfg(test)]`).
   - `vad.rs` — `VadAudioRing` (60s @ 16kHz mono 3:1 decimator).
