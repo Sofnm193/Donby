@@ -154,9 +154,9 @@ CVPixelBufferRef dk_shim_process_video_frame(
     DKGpuColorUniforms* out_color, bool* out_is_hw, bool* out_is_hdr,
     bool* out_is_dovi, char out_cs_label[32]
 );
-void dk_shim_release_sw_video_res(void** sws, void** pool);
-void dk_shim_retain_pixbuf(CVPixelBufferRef pb);
-void dk_shim_release_pixbuf(CVPixelBufferRef pb);
+void dk_plat_video_release_sw_resources(void** sws, void** pool);
+void dk_plat_frame_retain(CVPixelBufferRef pb);
+void dk_plat_frame_release(CVPixelBufferRef pb);
 CGImageRef dk_shim_extract_thumbnail(const char* path, double target_sec);
 
 // Persistent timeline thumbnailer (dk_ffi_thumbnail.c)

@@ -184,7 +184,7 @@ static void dk_shim_set_default_sdr_uniforms(DKGpuColorUniforms* u) {
     u->lin_matrix_r2[2] = 1.0f;
 }
 
-static bool dk_shim_ensure_sw_pool(
+static bool dk_plat_hw_pool_ensure(
     CVPixelBufferPoolRef* inout_pool, int32_t* inout_w, int32_t* inout_h,
     uint32_t* inout_fmt, int width, int height, OSType pix_fmt
 ) {
@@ -572,7 +572,7 @@ CVPixelBufferRef dk_shim_process_video_frame(
         }
 
         CVPixelBufferPoolRef pool = (CVPixelBufferPoolRef)(*inout_pool);
-        if (!dk_shim_ensure_sw_pool(&pool, inout_pool_w, inout_pool_h, inout_pool_fmt, width, height, dst_cv_fmt)) {
+        if (!dk_plat_hw_pool_ensure(&pool, inout_pool_w, inout_pool_h, inout_pool_fmt, width, height, dst_cv_fmt)) {
             *inout_pool = pool;
             return NULL;
         }
@@ -639,7 +639,7 @@ CVPixelBufferRef dk_shim_process_video_frame(
     return pixbuf;
 }
 
-void dk_shim_release_sw_video_res(void** sws, void** pool) {
+void dk_plat_video_release_sw_resources(void** sws, void** pool) {
     if (sws && *sws) {
         sws_freeContext((struct SwsContext*)(*sws));
         *sws = NULL;
@@ -650,11 +650,11 @@ void dk_shim_release_sw_video_res(void** sws, void** pool) {
     }
 }
 
-void dk_shim_retain_pixbuf(CVPixelBufferRef pb) {
+void dk_plat_frame_retain(CVPixelBufferRef pb) {
     if (pb) CVPixelBufferRetain(pb);
 }
 
-void dk_shim_release_pixbuf(CVPixelBufferRef pb) {
+void dk_plat_frame_release(CVPixelBufferRef pb) {
     if (pb) CVPixelBufferRelease(pb);
 }
 

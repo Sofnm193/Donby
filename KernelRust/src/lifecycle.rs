@@ -9,7 +9,7 @@ use crate::ffi::{
     dk_shim_format_summary, dk_shim_free_hw_fmt_ctx, dk_shim_get_stream_meta,
     dk_shim_install_ffmpeg_log_bridge, dk_shim_is_hevc_stream, dk_shim_open_audio_decoder,
     dk_shim_open_format, dk_shim_open_video_decoder, dk_shim_reclaim_memory,
-    dk_shim_release_sw_video_res, dk_shim_set_codec_skip_nonref, dk_shim_unref_hw_ctx,
+    dk_plat_video_release_sw_resources, dk_shim_set_codec_skip_nonref, dk_shim_unref_hw_ctx,
     ffmpeg_err_string, DKShimStreamMeta,
 };
 use crate::player::{AudioCodecState, CustomIoSlot, DKPlayer, SwVideoState, MAX_CACHED_STREAM_TYPES};
@@ -749,7 +749,7 @@ impl DKPlayer {
         if let Ok(mut sw) = self.sw_video_mtx.lock() {
             let mut sws = sw.sws as *mut c_void;
             let mut pool = sw.pool as *mut c_void;
-            dk_shim_release_sw_video_res(&mut sws, &mut pool);
+            dk_plat_video_release_sw_resources(&mut sws, &mut pool);
             *sw = SwVideoState::default();
         }
         if let Ok(mut sub) = self.sub_mtx.lock() {

@@ -213,9 +213,9 @@ extern "C" {
         out_is_dovi: *mut bool,
         out_cs_label: *mut c_char,
     ) -> NativeFrameRef;
-    pub fn dk_shim_release_sw_video_res(sws: *mut *mut c_void, pool: *mut *mut c_void);
-    pub fn dk_shim_retain_pixbuf(pb: NativeFrameRef);
-    pub fn dk_shim_release_pixbuf(pb: NativeFrameRef);
+    pub fn dk_plat_video_release_sw_resources(sws: *mut *mut c_void, pool: *mut *mut c_void);
+    pub fn dk_plat_frame_retain(pb: NativeFrameRef);
+    pub fn dk_plat_frame_release(pb: NativeFrameRef);
     pub fn dk_shim_extract_thumbnail(path: *const c_char, target_sec: f64) -> NativeImageRef;
     pub fn dk_shim_thumbnailer_open_path(path: *const c_char) -> *mut c_void;
     pub fn dk_shim_thumbnailer_open_custom_io(
@@ -506,7 +506,7 @@ unsafe impl Send for OwnedNativeFrame {}
 impl OwnedNativeFrame {
     pub fn retain_raw(&self) -> NativeFrameRef {
         if !self.0.is_null() {
-            unsafe { dk_shim_retain_pixbuf(self.0) };
+            unsafe { dk_plat_frame_retain(self.0) };
         }
         self.0
     }
@@ -521,7 +521,7 @@ impl Clone for OwnedNativeFrame {
 impl Drop for OwnedNativeFrame {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            unsafe { dk_shim_release_pixbuf(self.0) };
+            unsafe { dk_plat_frame_release(self.0) };
             self.0 = std::ptr::null_mut();
         }
     }
