@@ -233,7 +233,7 @@ static void dk_shim_audio_queue_cb(void* custom_data, AudioQueueRef inAQ, AudioQ
     tr->cb(tr->rust_ctx, inAQ, inBuffer, (float*)inBuffer->mAudioData, cap_floats);
 }
 
-bool dk_shim_aq_create(
+bool dk_plat_audio_create(
     DKShimAqCallbackFn cb,
     void* rust_ctx,
     float rate,
@@ -273,7 +273,7 @@ bool dk_shim_aq_create(
     }
 
     // Time-pitch can only be configured before Prime/Start, so enable it unconditionally here;
-    // later rate changes only touch kAudioQueueParam_PlayRate (see dk_shim_aq_set_rate).
+    // later rate changes only touch kAudioQueueParam_PlayRate (see dk_plat_audio_set_rate).
     UInt32 timePitch = 1;
     OSStatus pst = AudioQueueSetProperty(aq, kAudioQueueProperty_EnableTimePitch, &timePitch, sizeof(timePitch));
     UInt32 algo = kAudioQueueTimePitchAlgorithm_Spectral;
@@ -294,7 +294,7 @@ bool dk_shim_aq_create(
     return true;
 }
 
-void dk_shim_aq_fill_and_enqueue(
+void dk_plat_audio_fill_and_enqueue(
     void* aq_raw,
     void* buf_raw,
     void (*fill_fn)(void* ctx, float* dst, uint32_t cap_floats),
@@ -309,7 +309,7 @@ void dk_shim_aq_fill_and_enqueue(
     AudioQueueEnqueueBuffer(aq, buf, 0, NULL);
 }
 
-void dk_shim_aq_commit_and_enqueue(void* aq_raw, void* buf_raw) {
+void dk_plat_audio_commit_and_enqueue(void* aq_raw, void* buf_raw) {
     AudioQueueRef aq = (AudioQueueRef)aq_raw;
     AudioQueueBufferRef buf = (AudioQueueBufferRef)buf_raw;
     if (!aq || !buf) return;
@@ -317,7 +317,7 @@ void dk_shim_aq_commit_and_enqueue(void* aq_raw, void* buf_raw) {
     AudioQueueEnqueueBuffer(aq, buf, 0, NULL);
 }
 
-int32_t dk_shim_aq_prime_and_start(void* aq_raw) {
+int32_t dk_plat_audio_prime_and_start(void* aq_raw) {
     AudioQueueRef aq = (AudioQueueRef)aq_raw;
     if (!aq) return -1;
     UInt32 timePitch = 0;
@@ -328,16 +328,16 @@ int32_t dk_shim_aq_prime_and_start(void* aq_raw) {
     return (int32_t)AudioQueueStart(aq, NULL);
 }
 
-int32_t dk_shim_aq_start_only(void* aq_raw) {
+int32_t dk_plat_audio_start_only(void* aq_raw) {
     AudioQueueRef aq = (AudioQueueRef)aq_raw;
     return aq ? (int32_t)AudioQueueStart(aq, NULL) : -1;
 }
 
-void dk_shim_aq_pause(void* aq_raw) {
+void dk_plat_audio_pause(void* aq_raw) {
     if (aq_raw) AudioQueuePause((AudioQueueRef)aq_raw);
 }
 
-void dk_shim_aq_stop_reset(void* aq_raw) {
+void dk_plat_audio_stop_reset(void* aq_raw) {
     if (aq_raw) {
         AudioQueueRef aq = (AudioQueueRef)aq_raw;
         AudioQueuePause(aq);
@@ -345,11 +345,11 @@ void dk_shim_aq_stop_reset(void* aq_raw) {
     }
 }
 
-void dk_shim_aq_reset_only(void* aq_raw) {
+void dk_plat_audio_reset_only(void* aq_raw) {
     if (aq_raw) AudioQueueReset((AudioQueueRef)aq_raw);
 }
 
-void dk_shim_aq_stop_dispose(void** aq_ptr, void** trampoline_ptr) {
+void dk_plat_audio_stop_dispose(void** aq_ptr, void** trampoline_ptr) {
     if (aq_ptr && *aq_ptr) {
         AudioQueueRef aq = (AudioQueueRef)(*aq_ptr);
         AudioQueueStop(aq, true);
@@ -362,17 +362,17 @@ void dk_shim_aq_stop_dispose(void** aq_ptr, void** trampoline_ptr) {
     }
 }
 
-int32_t dk_shim_aq_set_rate(void* aq_raw, float rate) {
+int32_t dk_plat_audio_set_rate(void* aq_raw, float rate) {
     if (!aq_raw) return -1;
-    // Never toggle EnableTimePitch on a live queue; it is enabled once in dk_shim_aq_create.
+    // Never toggle EnableTimePitch on a live queue; it is enabled once in dk_plat_audio_create.
     return (int32_t)AudioQueueSetParameter((AudioQueueRef)aq_raw, kAudioQueueParam_PlayRate, rate);
 }
 
-void dk_shim_aq_set_volume(void* aq_raw, float vol) {
+void dk_plat_audio_set_volume(void* aq_raw, float vol) {
     if (aq_raw) AudioQueueSetParameter((AudioQueueRef)aq_raw, kAudioQueueParam_Volume, vol);
 }
 
-bool dk_shim_aq_get_sample_time(void* aq_raw, int64_t* out_sample_time) {
+bool dk_plat_audio_get_sample_time(void* aq_raw, int64_t* out_sample_time) {
     if (!aq_raw || !out_sample_time) return false;
     AudioTimeStamp ts;
     memset(&ts, 0, sizeof(ts));

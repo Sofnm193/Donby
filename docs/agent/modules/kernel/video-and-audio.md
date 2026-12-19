@@ -13,7 +13,7 @@
 - `Sources/DonbyKernelC/dk_ffi_video.c`: VideoToolbox hwaccel callbacks, `IOSurface`-backed `CVPixelBufferPool` + `SwsContext` software fallback, HDR10/HLG & Dolby Vision P5/P8 RPU `DKGpuColorUniforms` builder (bit depth resolved primarily from the AVFrame / `AVHWFramesContext::sw_format`, ADR-008 §4.3).
 - `Sources/DonbyKernelC/dk_ffi_video_thumbnail.c`: one-shot library poster thumbnail extraction (`dk_shim_extract_thumbnail`), split out of `dk_ffi_video.c`; not the persistent scrubber-timeline thumbnailer (that's `dk_ffi_thumbnail.c`).
 - `Sources/DonbyKernelC/dk_ffi_thumbnail.c`: Persistent timeline `DKShimThumbnailer` (`dk_shim_thumbnailer_open_path`, `dk_shim_thumbnailer_open_custom_io`, `dk_shim_thumbnailer_extract`, `dk_shim_thumbnailer_close`) with VideoToolbox hardware decode, `AVDISCARD_NONKEY` single-keyframe drain, reusable `VTPixelTransferSession` GPU downscale + BT.709 conversion, `max_pts_delta_sec` uncached-seek guard, SAR correction, and software PQ/HLG-to-sRGB LUT fallback.
-- `Sources/DonbyKernelC/dk_ffi_audio.c`: FFmpeg audio decoder, `SwrContext` 48kHz stereo float resampler + 5.1 downmix + center-weighted VAD mono tap, and `AudioQueue` C trampoline & playback/clock wrappers (`dk_shim_aq_create` always enables `kAudioQueueProperty_EnableTimePitch = 1` + `kAudioQueueTimePitchAlgorithm_Spectral` and initial `PlayRate` before prime/start; `dk_shim_aq_set_rate` sets `kAudioQueueParam_PlayRate` only and returns `OSStatus`; `dk_shim_aq_stop_reset` uses `AudioQueuePause` + `AudioQueueReset` to reuse `AudioQueue`/`AQConverterThread` across seeks).
+- `Sources/DonbyKernelC/dk_ffi_audio.c`: FFmpeg audio decoder, `SwrContext` 48kHz stereo float resampler + 5.1 downmix + center-weighted VAD mono tap, and `AudioQueue` C trampoline & playback/clock wrappers (`dk_plat_audio_create` always enables `kAudioQueueProperty_EnableTimePitch = 1` + `kAudioQueueTimePitchAlgorithm_Spectral` and initial `PlayRate` before prime/start; `dk_plat_audio_set_rate` sets `kAudioQueueParam_PlayRate` only and returns `OSStatus`; `dk_plat_audio_stop_reset` uses `AudioQueuePause` + `AudioQueueReset` to reuse `AudioQueue`/`AQConverterThread` across seeks).
 
 ## 2. Critical Threading & Sync Invariants
 1. **CVDisplayLink Thread Purity (`acquire_frame`)**:
@@ -21,7 +21,7 @@
    - NEVER call `try_start_audio_queue_if_ready`, `AudioQueuePrime`, or `AudioQueueStart` inside `acquire_frame`.
 2. **`audio_queue_starting` Serialization**:
    - `start_audio_queue_with_buffered_data` guards `AudioQueuePrime` + `AudioQueueStart` with `AudioStartingGuard` (`audio_queue_starting`) and rechecks `state == Playing && !is_seeking()` after prime.
-   - `stop_reset_audio_queue` and `stop_dispose_audio_queue` spin-wait `audio_queue_starting` before calling `dk_shim_aq_stop_reset` / `dk_shim_aq_stop_dispose`.
+   - `stop_reset_audio_queue` and `stop_dispose_audio_queue` spin-wait `audio_queue_starting` before calling `dk_plat_audio_stop_reset` / `dk_plat_audio_stop_dispose`.
 3. **Audio EOF Mutex Release**:
    - `audio_decode_worker` explicitly calls `drop(ac)` (releasing `audio_codec_mtx`) on audio EOF before invoking `start_audio_queue_with_buffered_data()`.
 4. **Master Clock Handoff**:

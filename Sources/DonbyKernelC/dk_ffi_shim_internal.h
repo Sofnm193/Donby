@@ -195,24 +195,24 @@ int32_t dk_shim_audio_frame_convert(
     const void* frame_raw, void* swr_raw, float* out_stereo_48k,
     int32_t max_out_samples, float* out_vad_mono_48k
 );
-bool dk_shim_aq_create(
+bool dk_plat_audio_create(
     DKShimAqCallbackFn cb, void* rust_ctx, float rate, float effective_vol,
     void** out_aq, void** out_trampoline, void* out_bufs[4], int32_t* out_pitch_status
 );
-void dk_shim_aq_fill_and_enqueue(
+void dk_plat_audio_fill_and_enqueue(
     void* aq_raw, void* buf_raw,
     void (*fill_fn)(void* ctx, float* dst, uint32_t cap_floats), void* ctx
 );
-void dk_shim_aq_commit_and_enqueue(void* aq_raw, void* buf_raw);
-int32_t dk_shim_aq_prime_and_start(void* aq_raw);
-int32_t dk_shim_aq_start_only(void* aq_raw);
-void dk_shim_aq_pause(void* aq_raw);
-void dk_shim_aq_stop_reset(void* aq_raw);
-void dk_shim_aq_reset_only(void* aq_raw);
-void dk_shim_aq_stop_dispose(void** aq_ptr, void** trampoline_ptr);
-int32_t dk_shim_aq_set_rate(void* aq_raw, float rate);
-void dk_shim_aq_set_volume(void* aq_raw, float vol);
-bool dk_shim_aq_get_sample_time(void* aq_raw, int64_t* out_sample_time);
+void dk_plat_audio_commit_and_enqueue(void* aq_raw, void* buf_raw);
+int32_t dk_plat_audio_prime_and_start(void* aq_raw);
+int32_t dk_plat_audio_start_only(void* aq_raw);
+void dk_plat_audio_pause(void* aq_raw);
+void dk_plat_audio_stop_reset(void* aq_raw);
+void dk_plat_audio_reset_only(void* aq_raw);
+void dk_plat_audio_stop_dispose(void** aq_ptr, void** trampoline_ptr);
+int32_t dk_plat_audio_set_rate(void* aq_raw, float rate);
+void dk_plat_audio_set_volume(void* aq_raw, float vol);
+bool dk_plat_audio_get_sample_time(void* aq_raw, int64_t* out_sample_time);
 
 // Subtitle decoder, CFStringTransform, and libass struct accessors (dk_ffi_subtitle.c)
 void dk_shim_ass_set_quiet_logger(void* ass_lib_raw);

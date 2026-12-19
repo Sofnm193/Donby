@@ -267,7 +267,7 @@ extern "C" {
         out_vad_mono_48k: *mut f32,
     ) -> i32;
 
-    pub fn dk_shim_aq_create(
+    pub fn dk_plat_audio_create(
         cb: DKShimAqCallbackFn,
         rust_ctx: *mut c_void,
         rate: f32,
@@ -277,22 +277,22 @@ extern "C" {
         out_bufs: *mut *mut c_void,
         out_pitch_status: *mut i32,
     ) -> bool;
-    pub fn dk_shim_aq_fill_and_enqueue(
+    pub fn dk_plat_audio_fill_and_enqueue(
         aq: *mut c_void,
         buf: *mut c_void,
         fill_fn: unsafe extern "C" fn(*mut c_void, *mut f32, u32),
         ctx: *mut c_void,
     );
-    pub fn dk_shim_aq_commit_and_enqueue(aq: *mut c_void, buf: *mut c_void);
-    pub fn dk_shim_aq_prime_and_start(aq: *mut c_void) -> i32;
-    pub fn dk_shim_aq_start_only(aq: *mut c_void) -> i32;
-    pub fn dk_shim_aq_pause(aq: *mut c_void);
-    pub fn dk_shim_aq_stop_reset(aq: *mut c_void);
-    pub fn dk_shim_aq_reset_only(aq: *mut c_void);
-    pub fn dk_shim_aq_stop_dispose(aq: *mut *mut c_void, trampoline: *mut *mut c_void);
-    pub fn dk_shim_aq_set_rate(aq: *mut c_void, rate: f32) -> i32;
-    pub fn dk_shim_aq_set_volume(aq: *mut c_void, vol: f32);
-    pub fn dk_shim_aq_get_sample_time(aq: *mut c_void, out_sample_time: *mut i64) -> bool;
+    pub fn dk_plat_audio_commit_and_enqueue(aq: *mut c_void, buf: *mut c_void);
+    pub fn dk_plat_audio_prime_and_start(aq: *mut c_void) -> i32;
+    pub fn dk_plat_audio_start_only(aq: *mut c_void) -> i32;
+    pub fn dk_plat_audio_pause(aq: *mut c_void);
+    pub fn dk_plat_audio_stop_reset(aq: *mut c_void);
+    pub fn dk_plat_audio_reset_only(aq: *mut c_void);
+    pub fn dk_plat_audio_stop_dispose(aq: *mut *mut c_void, trampoline: *mut *mut c_void);
+    pub fn dk_plat_audio_set_rate(aq: *mut c_void, rate: f32) -> i32;
+    pub fn dk_plat_audio_set_volume(aq: *mut c_void, vol: f32);
+    pub fn dk_plat_audio_get_sample_time(aq: *mut c_void, out_sample_time: *mut i64) -> bool;
 
     pub fn dk_shim_ass_set_quiet_logger(ass_lib: *mut c_void);
     pub fn dk_shim_iter_embedded_fonts(

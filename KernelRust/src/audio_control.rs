@@ -1,7 +1,7 @@
 use crate::abi::DKPlayerState;
 use crate::clock::{steady_now_ns, store_f64};
 use crate::emit_log;
-use crate::ffi::{dk_shim_aq_get_sample_time, dk_shim_aq_pause, dk_shim_aq_set_rate, dk_shim_aq_start_only};
+use crate::ffi::{dk_plat_audio_get_sample_time, dk_plat_audio_pause, dk_plat_audio_set_rate, dk_plat_audio_start_only};
 use crate::player::DKPlayer;
 use std::ffi::c_void;
 use std::sync::atomic::Ordering;
@@ -99,12 +99,12 @@ fn worker_loop(p_addr: usize, handle: Arc<AudioControlHandle>) {
                 match op {
                     AqOp::Pause => {
                         if p.get_state() == DKPlayerState::Paused {
-                            unsafe { dk_shim_aq_pause(aq) };
+                            unsafe { dk_plat_audio_pause(aq) };
                         }
                     }
                     AqOp::Resume => {
                         if p.get_state() == DKPlayerState::Playing && !p.is_seeking() {
-                            let _ = unsafe { dk_shim_aq_start_only(aq) };
+                            let _ = unsafe { dk_plat_audio_start_only(aq) };
                         }
                     }
                     AqOp::None => {}
@@ -153,7 +153,7 @@ pub(crate) fn log_aq_status(what: &str, status: i32) {
 
 /// Re-applies `rate_bits` right before Prime/Start so seek/rebuffer/track switch never lose the rate.
 pub(crate) unsafe fn reapply_rate(player: &DKPlayer, aq: *mut c_void) {
-    log_aq_status("PlayRate (start)", dk_shim_aq_set_rate(aq, player.rate()));
+    log_aq_status("PlayRate (start)", dk_plat_audio_set_rate(aq, player.rate()));
 }
 
 /// Runs on donby-aq-ctrl only: serialized with pause/resume and with `stop_dispose_audio_queue`
@@ -161,12 +161,12 @@ pub(crate) unsafe fn reapply_rate(player: &DKPlayer, aq: *mut c_void) {
 unsafe fn apply_rate(p: &DKPlayer, aq: *mut c_void) {
     let started = p.audio_queue_started.load(Ordering::Acquire);
     let cur = if started { Some(p.get_audio_clock()) } else { None };
-    log_aq_status("PlayRate", dk_shim_aq_set_rate(aq, p.rate()));
+    log_aq_status("PlayRate", dk_plat_audio_set_rate(aq, p.rate()));
     let Some(cur) = cur else { return };
     // Rebase the HW clock at the switch point. Keep `calibrated` set on a fresh sample-time read;
     // clearing it would recalibrate at a later sample and step the clock backwards.
     let mut hw = 0i64;
-    if p.clock.audio_clock_calibrated.load(Ordering::Acquire) && dk_shim_aq_get_sample_time(aq, &mut hw) {
+    if p.clock.audio_clock_calibrated.load(Ordering::Acquire) && dk_plat_audio_get_sample_time(aq, &mut hw) {
         p.clock.audio_clock_base_sample_time.store(hw, Ordering::Release);
         p.clock.audio_underrun_samples.store(0, Ordering::Release);
         store_f64(&p.clock.audio_clock_base_pts_bits, cur);
