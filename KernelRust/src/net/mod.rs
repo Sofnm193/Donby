@@ -3,25 +3,15 @@ pub mod disk_reconcile;
 pub mod disk_store;
 pub mod slab;
 
-use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 pub const CHUNK_SIZE_DEFAULT: usize = 524_288;
-pub const DARWIN_SEEK_HOLE: i32 = 3;
-pub const DARWIN_SEEK_DATA: i32 = 4;
-pub const DARWIN_ENXIO: i32 = 6;
 
-extern "C" {
-    fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
-    fn sysctlbyname(
-        name: *const c_char,
-        oldp: *mut c_void,
-        oldlenp: *mut usize,
-        newp: *const c_void,
-        newlen: usize,
-    ) -> i32;
-}
+// SEEK_DATA/SEEK_HOLE sparse-file queries and physical-RAM detection now live in
+// `crate::platform` (see ADR-008); re-exported here with their original names so
+// existing call sites (`disk_store.rs`, `disk_reconcile.rs`) are unaffected.
+pub use crate::platform::{enumerate_allocated_extents, is_byte_range_allocated};
 
 /// Returns the L1 GlobalSlabPool byte budget tiered by physical system RAM:
 /// - `< 16 GiB` -> `96 MiB`
@@ -43,86 +33,10 @@ pub fn tier_slab_budget_for_physical_ram(mem_bytes: u64) -> usize {
 }
 
 pub fn detect_system_slab_budget_bytes() -> usize {
-    let mut mem_bytes: u64 = 0;
-    let mut size = std::mem::size_of::<u64>();
-    let name = b"hw.memsize\0";
-    let rc = unsafe {
-        sysctlbyname(
-            name.as_ptr() as *const c_char,
-            (&mut mem_bytes as *mut u64).cast::<c_void>(),
-            &mut size,
-            std::ptr::null(),
-            0,
-        )
-    };
-    if rc == 0 && mem_bytes > 0 {
-        tier_slab_budget_for_physical_ram(mem_bytes)
-    } else {
-        128 * 1024 * 1024
+    match crate::platform::physical_memory_bytes() {
+        Some(mem_bytes) => tier_slab_budget_for_physical_ram(mem_bytes),
+        None => 128 * 1024 * 1024,
     }
-}
-
-/// Checks whether `[offset, offset + length)` is backed by allocated disk blocks
-/// (not past EOF and not inside an unallocated APFS sparse hole).
-pub fn is_byte_range_allocated(fd: i32, file_size: u64, offset: u64, length: u64) -> bool {
-    if length == 0 || offset.saturating_add(length) > file_size {
-        return false;
-    }
-    let off_i64 = match i64::try_from(offset) {
-        Ok(v) => v,
-        Err(_) => return false,
-    };
-    let data_start = unsafe { lseek(fd, off_i64, DARWIN_SEEK_DATA) };
-    if data_start < 0 {
-        let err = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-        return err != DARWIN_ENXIO;
-    }
-    if data_start as u64 != offset {
-        return false;
-    }
-    let hole_start = unsafe { lseek(fd, off_i64, DARWIN_SEEK_HOLE) };
-    if hole_start < 0 {
-        return true;
-    }
-    (hole_start as u64) >= offset.saturating_add(length)
-}
-
-/// Enumerates all allocated (non-hole) `[start, end)` byte extents in `fd`.
-/// Returns `None` if the underlying filesystem does not support `SEEK_DATA`/`SEEK_HOLE`.
-pub fn enumerate_allocated_extents(fd: i32, logical_size: u64) -> Option<Vec<(u64, u64)>> {
-    if logical_size == 0 {
-        return Some(Vec::new());
-    }
-    let mut extents = Vec::new();
-    let mut pos: u64 = 0;
-    while pos < logical_size {
-        let pos_i64 = i64::try_from(pos).ok()?;
-        let ds = unsafe { lseek(fd, pos_i64, DARWIN_SEEK_DATA) };
-        if ds < 0 {
-            let err = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-            if err == DARWIN_ENXIO {
-                break;
-            }
-            return None;
-        }
-        let data_start = ds as u64;
-        if data_start >= logical_size {
-            break;
-        }
-        let hs = unsafe { lseek(fd, ds, DARWIN_SEEK_HOLE) };
-        if hs < 0 {
-            return None;
-        }
-        let hole_start = logical_size.min(hs as u64);
-        if hole_start > data_start {
-            extents.push((data_start, hole_start));
-        }
-        if hole_start <= pos {
-            break;
-        }
-        pos = hole_start;
-    }
-    Some(extents)
 }
 
 pub fn is_range_covered(offset: u64, length: u64, extents: &[(u64, u64)]) -> bool {

@@ -3,6 +3,7 @@ pub mod clock;
 pub mod dovi;
 pub mod ffi;
 pub mod net;
+pub mod platform;
 pub mod subtitle;
 pub mod tls;
 pub mod vad;

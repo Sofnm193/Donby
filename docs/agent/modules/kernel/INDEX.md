@@ -24,7 +24,7 @@
 - `Sources/DonbyKernelC/dk_ffi_subtitle.c` (pure C11) — `CFStringTransform`, FFmpeg ASS/PGS/DVD subtitle packet decode, and `libass` struct accessors.
 - `KernelRust/src/` (`donby_kernel_rs`, zero external Cargo deps -> `build_kernel/libdonby_kernel.a`):
   - `lib.rs` — Crate root, `LOG_CALLBACK`/`LIVE_PLAYERS`, `dk_rust_forward_ffmpeg_log`, `ReaderGuard`, URL normalization/redaction.
-  - `tls.rs` — macOS system CA bundle resolver (`resolve_system_ca_file`, `init_tls_ca_env` for `SSL_CERT_FILE`), `User-Agent` header extraction/deduplication, thread-local FFmpeg open-error capture & fatal-TLS fast-abort, and open failure classifier (`tls_verify_failed`, `http_5xx`, `http_4xx`, `timeout`, `dns_failed`, `connection_refused`, `aborted`, `io_error`).
+  - `tls.rs` — System CA bundle resolver (`resolve_system_ca_file`, `init_tls_ca_env` for `SSL_CERT_FILE`, delegating the candidate list and `setenv` call to `crate::platform`), `User-Agent` header extraction/deduplication, thread-local FFmpeg open-error capture & fatal-TLS fast-abort, and open failure classifier (`tls_verify_failed`, `http_5xx`, `http_4xx`, `timeout`, `dns_failed`, `connection_refused`, `aborted`, `io_error`).
   - `player.rs` — `DKPlayer` (`#[repr(C)]`, including `initial_open_seek_pending`, `open_fatal_tls_abort`, `last_open_error_mtx`), sub-state structs, RAII guards, lock partial order docs.
   - `lifecycle.rs` — AVIO/interrupt thunks, `create_raw`/`destroy_raw`/`request_abort_raw`, `open_with_tracks`, 9-step `close_session`.
   - `demux.rs` — `demux_worker`, buffer backpressure, DoVi probe, `execute_pending_seek`.
@@ -36,11 +36,15 @@
   - `c_api.rs` — 41 `#[no_mangle] extern "C" fn dk_*` thin ABI wrappers (including `dk_player_get_rate`, `dk_player_is_seeking`, `dk_player_copy_last_open_error`, and `dk_player_notify_metal_first_frame` `[StartupTiming]` emitter).
   - `c_api_net.rs` — `#[no_mangle] extern "C" fn dk_net_*` (including `dk_net_init_tls_ca`) & `dk_player_attach_stream_bridge` C ABI wrappers for the 2A media data plane.
   - `net/` (zero-dependency 2A media data plane):
-    - `net/mod.rs` — Darwin `SEEK_DATA`/`SEEK_HOLE` sparse extent helpers, physical-RAM-tiered budget sizing, and `PlaybackCompanionPacer`.
+    - `net/mod.rs` — Re-exports `is_byte_range_allocated`/`enumerate_allocated_extents` and physical-RAM detection from `crate::platform` (see `platform/` below), and owns `tier_slab_budget_for_physical_ram`, `detect_system_slab_budget_bytes`, and `PlaybackCompanionPacer`.
     - `net/slab.rs` — `GlobalSlabPool` fixed `512 KiB` page allocator with hard RAM cap and anchor pinning.
     - `net/disk_store.rs` — `DKChunkStore` sparse `media.bin` POSIX `pread`/`pwrite` storage and bounded background disk writer.
     - `net/disk_reconcile.rs` — `chunks.bitmap` binary codec, `SEEK_DATA` open-time reconciliation, legacy `.chk` folding, tombstone removal, and O(words) `contiguous_cached_end_offset` bitmap scanner (`dk_net_store_contiguous_cached_end_offset`).
     - `net/avio_bridge.rs` — `DKStreamBridge` in-kernel `AVIO` fast path (authoritative `cursor_offset` sync across fast/miss paths), partial slab ingestion, and `DKDownloadAssembler`.
+  - `platform/` (PAL; see [../../decisions/008-windows-port-ui-layer-and-platform-abstraction.md](../../decisions/008-windows-port-ui-layer-and-platform-abstraction.md) — all `cfg(unix)`/`cfg(windows)` branching for these concerns must stay confined here):
+    - `platform/mod.rs` — `cfg`-dispatch to the `unix`/`windows` backend module.
+    - `platform/unix.rs` — macOS/Linux backend: `physical_memory_bytes` (`sysctlbyname("hw.memsize")`), `is_byte_range_allocated`/`enumerate_allocated_extents` (Darwin `SEEK_DATA`/`SEEK_HOLE`), `is_local_path`, `ca_bundle_candidates`, `set_process_env` (POSIX `setenv`), `default_cjk_font` (`PingFang SC`).
+    - `platform/windows.rs` — scaffolding only, not yet wired into any build target or tested: `physical_memory_bytes` (`GlobalMemoryStatusEx`), `is_local_path` (drive-letter/UNC/long-path), `set_process_env` (`SetEnvironmentVariableW`), `default_cjk_font` (`Microsoft YaHei`); `is_byte_range_allocated`/`enumerate_allocated_extents` are `TODO(windows-port)` stubs pending `FSCTL_QUERY_ALLOCATED_RANGES`.
   - `abi.rs` — `#[repr(C)]` ABI structs, `DKGpuColorUniforms::default_sdr()`, C-string helpers, `offset_of!` tests.
   - `ffi.rs` — `extern "C"` bindings + RAII `Drop` wrappers (`AvPacket`, `AvFrame`, `OwnedPixelBuffer`).
   - `clock.rs` — Monotonic ns clock helpers, `ClockState`, `SpeedTracker`.

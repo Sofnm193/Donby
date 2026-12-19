@@ -215,7 +215,7 @@ impl SubtitleEngine {
                     ass_set_fonts(
                         self.secondary_ass_renderer,
                         ptr::null(),
-                        PINGFANG_CSTR.as_ptr() as *const c_char,
+                        default_cjk_font_cstr(),
                         1,
                         ptr::null(),
                         1,
@@ -243,17 +243,20 @@ impl SubtitleEngine {
             self.apply_style_to_ass_track(track, is_secondary);
             return;
         }
-        let default_hdr = concat!(
-            "[Script Info]\r\n",
-            "ScriptType: v4.00+\r\n",
-            "PlayResX: 1920\r\n",
-            "PlayResY: 1080\r\n",
-            "ScaledBorderAndShadow: yes\r\n\r\n",
-            "[V4+ Styles]\r\n",
-            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\r\n",
-            "Style: Default,PingFang SC,56,&H00F5F5F5,&H0000FFFF,&H24000000,&H80000000,-1,0,0,0,100,100,0,0,1,2.8,1.2,2,40,40,46,1\r\n\r\n",
-            "[Events]\r\n",
-            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n"
+        let default_hdr = format!(
+            concat!(
+                "[Script Info]\r\n",
+                "ScriptType: v4.00+\r\n",
+                "PlayResX: 1920\r\n",
+                "PlayResY: 1080\r\n",
+                "ScaledBorderAndShadow: yes\r\n\r\n",
+                "[V4+ Styles]\r\n",
+                "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\r\n",
+                "Style: Default,{font},56,&H00F5F5F5,&H0000FFFF,&H24000000,&H80000000,-1,0,0,0,100,100,0,0,1,2.8,1.2,2,40,40,46,1\r\n\r\n",
+                "[Events]\r\n",
+                "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n"
+            ),
+            font = crate::platform::default_cjk_font()
         );
         unsafe { ass_process_codec_private(track, default_hdr.as_ptr() as *const c_char, default_hdr.len() as c_int) };
         self.apply_style_to_ass_track(track, is_secondary);
@@ -297,7 +300,7 @@ impl SubtitleEngine {
                 let fname = if !font_p.is_null() {
                     unsafe { CStr::from_ptr(font_p) }.to_string_lossy().into_owned()
                 } else {
-                    "PingFang SC".to_owned()
+                    crate::platform::default_cjk_font().to_owned()
                 };
                 orig_styles.push(OriginalAssStyle {
                     font_name: fname,
@@ -363,11 +366,12 @@ impl SubtitleEngine {
                     || (orig_is_embedded && !is_bottom_style));
 
             let desired_font = if (unify_pf || override_all) && !preserve_orig_font {
-                "PingFang SC"
+                crate::platform::default_cjk_font()
             } else {
                 orig.font_name.as_str()
             };
-            let font_c = CString::new(desired_font).unwrap_or_else(|_| CString::new("PingFang SC").unwrap());
+            let font_c = CString::new(desired_font)
+                .unwrap_or_else(|_| CString::new(crate::platform::default_cjk_font()).unwrap());
 
             let pri_col = resolve_ass_style_primary_colour(orig.primary_colour, &st_name, is_secondary, enhance_yellow);
 

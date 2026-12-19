@@ -252,7 +252,7 @@ impl DKPlayer {
 
         let normalized_url = normalize_path_or_url(raw_url);
         let Ok(open_target_c) = CString::new(normalized_url.as_str()) else { return -1 };
-        let is_local_file = normalized_url.starts_with('/');
+        let is_local_file = crate::platform::is_local_path(&normalized_url);
         let (use_custom_io, has_seek_cb) = if let Some(bridge) = self.stream_bridge.lock().ok().and_then(|g| g.clone()) {
             (true, bridge.has_seek_cb())
         } else {

@@ -12,10 +12,6 @@ pub const DEFAULT_CA_CANDIDATES: &[&str] = &[
     "/usr/local/etc/openssl@3/cert.pem",
 ];
 
-extern "C" {
-    fn setenv(name: *const c_char, value: *const c_char, overwrite: c_int) -> c_int;
-}
-
 static TLS_CA_ENV_INIT: OnceLock<bool> = OnceLock::new();
 
 fn is_readable_nonempty_file(path: &str) -> bool {
@@ -51,7 +47,7 @@ pub fn resolve_system_ca_file_with(env_val: Option<&str>, candidates: &[&str]) -
 
 pub fn resolve_system_ca_file() -> Option<String> {
     let env_val = std::env::var("SSL_CERT_FILE").ok();
-    resolve_system_ca_file_with(env_val.as_deref(), DEFAULT_CA_CANDIDATES)
+    resolve_system_ca_file_with(env_val.as_deref(), crate::platform::ca_bundle_candidates())
 }
 
 /// Initializes `SSL_CERT_FILE` once if unset or pointing to an unreadable path.
@@ -67,16 +63,10 @@ pub fn init_tls_ca_env() -> bool {
                 return true;
             }
         }
-        let Some(resolved) = resolve_system_ca_file_with(None, DEFAULT_CA_CANDIDATES) else {
+        let Some(resolved) = resolve_system_ca_file_with(None, crate::platform::ca_bundle_candidates()) else {
             return false;
         };
-        let Ok(c_key) = CString::new("SSL_CERT_FILE") else {
-            return false;
-        };
-        let Ok(c_val) = CString::new(resolved) else {
-            return false;
-        };
-        unsafe { setenv(c_key.as_ptr(), c_val.as_ptr(), 1) == 0 }
+        crate::platform::set_process_env("SSL_CERT_FILE", &resolved)
     })
 }
 

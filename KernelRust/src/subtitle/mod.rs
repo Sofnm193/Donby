@@ -13,7 +13,15 @@ mod pgs;
 
 use ass_style::{extract_sfnt_font_names, register_embedded_font_filename};
 
-const PINGFANG_CSTR: &[u8] = b"PingFang SC\0";
+fn default_cjk_font_cstr() -> *const c_char {
+    static CACHE: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            CString::new(crate::platform::default_cjk_font())
+                .unwrap_or_else(|_| CString::new("PingFang SC").unwrap())
+        })
+        .as_ptr()
+}
 const CLASSIC_GOLD_YELLOW_RGBA: u32 = 0xFFB22E00;
 
 #[derive(Clone)]
@@ -163,7 +171,7 @@ impl SubtitleEngine {
                     ass_set_fonts(
                         ass_renderer,
                         ptr::null(),
-                        PINGFANG_CSTR.as_ptr() as *const c_char,
+                        default_cjk_font_cstr(),
                         1,
                         ptr::null(),
                         1,
@@ -285,7 +293,7 @@ impl SubtitleEngine {
         for ren in [self.ass_renderer, self.secondary_ass_renderer, self.paired_ass_renderer] {
             if !ren.is_null() {
                 unsafe {
-                    ass_set_fonts(ren, ptr::null(), PINGFANG_CSTR.as_ptr() as *const c_char, 1, ptr::null(), 1);
+                    ass_set_fonts(ren, ptr::null(), default_cjk_font_cstr(), 1, ptr::null(), 1);
                 }
             }
         }
@@ -327,7 +335,7 @@ impl SubtitleEngine {
                         ass_set_fonts(
                             self.ass_renderer,
                             ptr::null(),
-                            PINGFANG_CSTR.as_ptr() as *const c_char,
+                            default_cjk_font_cstr(),
                             1,
                             ptr::null(),
                             1,

@@ -6,14 +6,17 @@ impl SubtitleEngine {
         if self.ass_lib.is_null() {
             return;
         }
-        let doc = concat!(
-            "[Script Info]\r\nScriptType: v4.00+\r\nPlayResX: 1280\r\nPlayResY: 720\r\n",
-            "[V4+ Styles]\r\n",
-            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\r\n",
-            "Style: Default,PingFang SC,48,&H00FFFFFF,&H0000FFFF,&H10000000,&H80000000,-1,0,0,0,100,100,0,0,1,2,0,2,20,20,20,1\r\n",
-            "[Events]\r\n",
-            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n",
-            "Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,中文字幕Aa0\r\n"
+        let doc = format!(
+            concat!(
+                "[Script Info]\r\nScriptType: v4.00+\r\nPlayResX: 1280\r\nPlayResY: 720\r\n",
+                "[V4+ Styles]\r\n",
+                "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\r\n",
+                "Style: Default,{font},48,&H00FFFFFF,&H0000FFFF,&H10000000,&H80000000,-1,0,0,0,100,100,0,0,1,2,0,2,20,20,20,1\r\n",
+                "[Events]\r\n",
+                "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n",
+                "Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,中文字幕Aa0\r\n"
+            ),
+            font = crate::platform::default_cjk_font()
         );
         let tr = unsafe { ass_read_memory(self.ass_lib, doc.as_ptr() as *const c_char, doc.len(), ptr::null()) };
         if tr.is_null() {
@@ -34,7 +37,7 @@ impl SubtitleEngine {
                     ass_set_fonts(
                         self.paired_ass_renderer,
                         ptr::null(),
-                        PINGFANG_CSTR.as_ptr() as *const c_char,
+                        default_cjk_font_cstr(),
                         1,
                         ptr::null(),
                         1,
@@ -320,7 +323,7 @@ impl SubtitleEngine {
                     ass_set_fonts(
                         self.paired_ass_renderer,
                         ptr::null(),
-                        PINGFANG_CSTR.as_ptr() as *const c_char,
+                        default_cjk_font_cstr(),
                         1,
                         ptr::null(),
                         1,
@@ -348,13 +351,14 @@ impl SubtitleEngine {
                 "ScaledBorderAndShadow: yes\r\nWrapStyle: 0\r\n",
                 "[V4+ Styles]\r\n",
                 "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\r\n",
-                "Style: Default,PingFang SC,{fs:.2},{col},&H0000FFFF,&H10000000,&H80000000,-1,0,0,0,100,100,{sp:.2},0,1,{ol:.2},{sh:.2},2,{mlr},{mlr},16,1\r\n",
+                "Style: Default,{font},{fs:.2},{col},&H0000FFFF,&H10000000,&H80000000,-1,0,0,0,100,100,{sp:.2},0,1,{ol:.2},{sh:.2},2,{mlr},{mlr},16,1\r\n",
                 "[Events]\r\n",
                 "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n",
                 "Dialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{txt}\r\n"
             ),
             cw = canvas_w,
             ch = canvas_h,
+            font = crate::platform::default_cjk_font(),
             fs = font_size,
             col = color_ass,
             sp = spacing,
