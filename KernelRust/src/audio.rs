@@ -114,7 +114,7 @@ impl DKPlayer {
             if sample_diff < 0 {
                 sample_diff = 0;
             }
-            let clk = load_f64(&self.clock.audio_clock_base_pts_bits) + (sample_diff as f64) / 48_000.0;
+            let clk = load_f64(&self.clock.audio_clock_base_pts_bits) + (sample_diff as f64) / 48_000.0 * (self.rate() as f64);
             store_f64(&self.clock.fallback_audio_clock_bits, clk);
             self.clock.fallback_clock_ns.store(steady_now_ns(), Ordering::Relaxed);
             return clk;
