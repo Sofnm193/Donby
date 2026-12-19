@@ -1,4 +1,6 @@
 use std::ffi::{c_char, c_void, CString};
+use std::os::unix::fs::FileExt;
+use std::os::unix::io::AsRawFd;
 
 pub const DARWIN_SEEK_HOLE: i32 = 3;
 pub const DARWIN_SEEK_DATA: i32 = 4;
@@ -109,7 +111,8 @@ pub fn default_cjk_font() -> &'static str {
 
 /// Checks whether `[offset, offset + length)` is backed by allocated disk blocks
 /// (not past EOF and not inside an unallocated APFS sparse hole).
-pub fn is_byte_range_allocated(fd: i32, file_size: u64, offset: u64, length: u64) -> bool {
+pub fn is_byte_range_allocated(fd: i64, file_size: u64, offset: u64, length: u64) -> bool {
+    let fd = fd as i32;
     if length == 0 || offset.saturating_add(length) > file_size {
         return false;
     }
@@ -134,7 +137,8 @@ pub fn is_byte_range_allocated(fd: i32, file_size: u64, offset: u64, length: u64
 
 /// Enumerates all allocated (non-hole) `[start, end)` byte extents in `fd`.
 /// Returns `None` if the underlying filesystem does not support `SEEK_DATA`/`SEEK_HOLE`.
-pub fn enumerate_allocated_extents(fd: i32, logical_size: u64) -> Option<Vec<(u64, u64)>> {
+pub fn enumerate_allocated_extents(fd: i64, logical_size: u64) -> Option<Vec<(u64, u64)>> {
+    let fd = fd as i32;
     if logical_size == 0 {
         return Some(Vec::new());
     }
@@ -169,3 +173,23 @@ pub fn enumerate_allocated_extents(fd: i32, logical_size: u64) -> Option<Vec<(u6
     }
     Some(extents)
 }
+
+/// Returns the raw OS file descriptor for `file` as a platform-neutral `i64` (POSIX `fd`
+/// on macOS/Linux, a `HANDLE` cast to `i64` on Windows). Callers outside `platform/` must
+/// use this instead of `AsRawFd`/`AsRawHandle` directly, per ADR-008.
+pub fn raw_descriptor(file: &std::fs::File) -> i64 {
+    file.as_raw_fd() as i64
+}
+
+/// Reads exactly `buf.len()` bytes from `file` at `offset` without moving the shared file
+/// cursor. Platform-neutral wrapper around `FileExt::read_exact_at`.
+pub fn read_exact_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+    file.read_exact_at(buf, offset)
+}
+
+/// Writes all of `buf` to `file` at `offset` without moving the shared file cursor.
+/// Platform-neutral wrapper around `FileExt::write_all_at`.
+pub fn write_all_at(file: &std::fs::File, buf: &[u8], offset: u64) -> std::io::Result<()> {
+    file.write_all_at(buf, offset)
+}
+

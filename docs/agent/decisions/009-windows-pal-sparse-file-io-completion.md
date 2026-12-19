@@ -1,0 +1,31 @@
+# ADR-009: Windows PAL Sparse-File I/O Completion (FSCTL_QUERY_ALLOCATED_RANGES)
+
+## Status
+Accepted
+
+## Context
+ADR-008 set up the `KernelRust/src/platform/` PAL split (`unix.rs` / `windows.rs` behind `cfg(unix)`/`cfg(windows)` in `mod.rs`) and, as P0 scaffolding, added a `windows.rs` with the same function names as `unix.rs` but most bodies stubbed (`is_byte_range_allocated` always `false`, `enumerate_allocated_extents` always `None`). This ADR covers the P1 follow-up: making the sparse-file-query half of the Windows PAL real, and fixing two isolation violations that surfaced while doing so.
+
+Two problems were found when starting the Windows build:
+
+1. **Fd/handle type mismatch.** `unix.rs` took `fd: i32` (a POSIX file descriptor). The `windows.rs` stub took `_fd: i64`, because a Win32 `HANDLE` is pointer-sized and does not fit in `i32`. The two platform modules therefore could not share a signature, and callers had no platform-neutral way to obtain either value.
+2. **Isolation violation at call sites.** `KernelRust/src/net/disk_store.rs` and `disk_reconcile.rs` called `std::os::unix::io::AsRawFd::as_raw_fd()` and `std::os::unix::fs::FileExt::{read_exact_at, write_all_at}` directly. Neither trait exists under `cfg(windows)`, so these two files would not compile for the Windows target at all -- and per ADR-008's rule ("no other file in the crate should contain `cfg(target_os)`/`cfg(unix)`/`cfg(windows)`"), adding a parallel Windows branch *inside* `disk_store.rs`/`disk_reconcile.rs` was not an acceptable fix.
+
+## Decision
+1. **Standardize the descriptor type as `i64` on both platforms**, and move its construction into the PAL: `platform::raw_descriptor(&File) -> i64` returns `as_raw_fd() as i64` on `unix.rs` and `as_raw_handle() as i64` on `windows.rs`. `is_byte_range_allocated`/`enumerate_allocated_extents` on both platforms now take `fd: i64` (unix.rs casts back to `i32` internally; windows.rs casts to `*mut c_void` internally).
+2. **Move `read_exact_at`/`write_all_at` into the PAL too**, as thin wrappers over `std::os::unix::fs::FileExt` (unix.rs) and `std::os::windows::fs::FileExt` (windows.rs). Call sites now only call `crate::platform::{raw_descriptor, read_exact_at, write_all_at}` and no longer import any platform-specific trait, resolving violation (2) with zero `cfg` branching outside `platform/`.
+3. **Implement `is_byte_range_allocated`/`enumerate_allocated_extents` on Windows for real**, via `DeviceIoControl` + `FSCTL_QUERY_ALLOCATED_RANGES` (`0x000940CF`) against a `FILE_ALLOCATED_RANGE_BUFFER`-shaped input/output struct, growing the output buffer (64 -> x4, capped at 2^20 elements) and retrying on `ERROR_MORE_DATA` until the kernel returns the full extent list in one call. Semantics match the `lseek(SEEK_DATA/SEEK_HOLE)` loop already in `unix.rs`: both report `[start, end)` allocated-byte extents and a bool "is this exact range fully allocated" check. Any other `DeviceIoControl` failure (e.g. exFAT/FAT32/network drive without sparse-query support) returns `false`/`None`, the same degraded-but-safe fallback already used for unsupported POSIX filesystems.
+4. **Validate in three layers, not just "it compiles"**:
+   - Linux: `cargo build` + `cargo test` on the modified crate -- 0 errors, all 41 existing tests still pass.
+   - Native Windows (MSVC target, real `rustc`/`link.exe`, not cross-compiled): `cargo build` -- `donby_kernel_rs.lib`/`.rlib` produced, 0 errors. `cargo test` does **not** link yet, because the test binary pulls in the whole crate including subtitle/audio C-shim symbols (`ass_*`, `dk_shim_*`, `dk_plat_audio_*`) that are not wired up for Windows -- this is expected and out of scope here (it's the D3D11VA/WASAPI backend work, not the PAL).
+   - **Behavioral, not just compile-time, verification**: a standalone single-file Rust program (depending only on a copy of `windows.rs`, not the rest of the crate, to avoid the unrelated linker gap above) created a real 10 MiB NTFS file, called `FSCTL_SET_SPARSE` on it, wrote one real 1 MiB region at `[2 MiB, 3 MiB)`, and checked `is_byte_range_allocated`/`enumerate_allocated_extents` against hand-known ground truth: a range inside the written region reports allocated, a range in an untouched hole reports not allocated, a range straddling the written/hole boundary reports not (fully) allocated, and `enumerate_allocated_extents` returns exactly the one `[2097152, 3145728)` extent. All four checks passed.
+
+## Rejected Alternatives
+- **Raw pointer/`usize` descriptor type.** `i64` was preferred because it losslessly represents both a POSIX `i32` fd and a Win64 pointer-sized `HANDLE` without unsafe transmutes leaking into caller code, and keeps the public PAL signature a plain integer rather than an opaque pointer type threaded through `net/`.
+- **`cfg(unix)`/`cfg(windows)` branches inside `disk_store.rs`/`disk_reconcile.rs`** to pick between `AsRawFd`/`AsRawHandle` and the two `FileExt` traits at the call site. Rejected outright: this is exactly the per-file `cfg(target_os)` branching ADR-008 confines to `platform/`; the fix belongs in the PAL, not at every caller.
+
+## Consequences
+- All 10 PAL functions (`physical_memory_bytes`, `is_local_path`, `ca_bundle_candidates`, `set_process_env`, `default_cjk_font`, `is_byte_range_allocated`, `enumerate_allocated_extents`, `raw_descriptor`, `read_exact_at`, `write_all_at`) now have real, signature-matched implementations on both `unix.rs` and `windows.rs`. No stubs remain in the sparse-file-query path.
+- `KernelRust/src/net/disk_store.rs` and `disk_reconcile.rs` are now fully platform-neutral (no `std::os::unix::*` imports), satisfying the ADR-008 isolation invariant for the first time end-to-end for this subsystem.
+- `cargo test` on native Windows remains red until the D3D11VA renderer and WASAPI audio backends exist and the `DonbyKernelC` C-shim is built for Windows -- that is the next, larger phase of P1, not a regression from this change.
+- Temporary verification scaffolding (`/mnt/c/build/sparsetest`, `/mnt/c/build/KernelRust`) was deleted after validation; the only retained changes are the diffs in `KernelRust/src/platform/{unix,windows}.rs` and `KernelRust/src/net/{disk_store,disk_reconcile}.rs`.

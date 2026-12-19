@@ -2,8 +2,6 @@ use crate::net::slab::{global_slab_pool, SlabPage, SLAB_PAGE_CAPACITY};
 use crate::net::{is_byte_range_allocated, next_store_id};
 use std::collections::{HashMap, VecDeque};
 use std::fs::{File};
-use std::os::unix::fs::FileExt;
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -582,7 +580,7 @@ impl DKChunkStore {
                 } else {
                     (expected_len as u64).min(file_size.saturating_sub(file_offset))
                 };
-                let ok = req > 0 && is_byte_range_allocated(rf.as_raw_fd(), file_size, file_offset, req);
+                let ok = req > 0 && is_byte_range_allocated(crate::platform::raw_descriptor(&rf), file_size, file_offset, req);
                 if ok { req } else { 0 }
             };
             if req_len > 0 {
@@ -625,11 +623,11 @@ impl DKChunkStore {
         let n = dst.len().min(exact_len - offset_in_chunk);
         if self.active_readers() > 0 && exact_len <= SLAB_PAGE_CAPACITY {
             let mut buf = vec![0u8; exact_len];
-            rf.read_exact_at(&mut buf, file_offset).ok()?;
+            crate::platform::read_exact_at(&rf, &mut buf, file_offset).ok()?;
             dst[..n].copy_from_slice(&buf[offset_in_chunk..offset_in_chunk + n]);
             return Some((n, Some(buf)));
         }
-        rf.read_exact_at(&mut dst[..n], file_offset + (offset_in_chunk as u64)).ok()?;
+        crate::platform::read_exact_at(&rf, &mut dst[..n], file_offset + (offset_in_chunk as u64)).ok()?;
         Some((n, None))
     }
 

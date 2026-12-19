@@ -3,8 +3,6 @@ use crate::net::slab::global_slab_pool;
 use crate::net::{enumerate_allocated_extents, is_range_covered};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::FileExt;
-use std::os::unix::io::AsRawFd;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -165,7 +163,7 @@ impl DKChunkStore {
             .ok()
             .and_then(|s| s.write_file.as_ref().and_then(|f| f.try_clone().ok()));
         if let Some(wf) = write_fd_clone {
-            wrote_ok = wf.write_all_at(pending.as_bytes(), file_offset).is_ok();
+            wrote_ok = crate::platform::write_all_at(&wf, pending.as_bytes(), file_offset).is_ok();
         }
 
         let mut bitmap_snap: Option<Vec<u8>> = None;
@@ -243,7 +241,7 @@ impl DKChunkStore {
                             }
                             if let Some(ref wf) = st.write_file {
                                 let off = (idx as u64) * (st.chunk_size as u64);
-                                if wf.write_all_at(&bytes, off).is_ok() {
+                                if crate::platform::write_all_at(wf, &bytes, off).is_ok() {
                                     st.set_bit(idx);
                                     folded_any = true;
                                 }
@@ -288,7 +286,7 @@ impl DKChunkStore {
                 st.bitmap_dirty = true;
             } else if let Ok(rf) = File::open(&self.media_bin_path) {
                 let logical_size = rf.metadata().map(|m| m.len()).unwrap_or(0);
-                let extents = enumerate_allocated_extents(rf.as_raw_fd(), logical_size);
+                let extents = enumerate_allocated_extents(crate::platform::raw_descriptor(&rf), logical_size);
                 let chunk_sz = st.chunk_size as u64;
                 let mut valid_words = vec![0u64; st.completed_words.len()];
                 let mut valid_count = 0usize;
