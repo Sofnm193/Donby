@@ -245,10 +245,26 @@ static void dk_shim_build_color_uniforms(
         : NULL;
 
     OSType pf = pixbuf ? CVPixelBufferGetPixelFormatType(pixbuf) : 0;
+
+    // ADR-008 4.3: bit depth's primary signal is now the AVFrame's own pixel format --
+    // for a VideoToolbox hw frame (AV_PIX_FMT_VIDEOTOOLBOX) that means the underlying
+    // AVHWFramesContext::sw_format, which a future D3D11VA hwaccel exposes the same way,
+    // so this part of the judgment is already platform-shared code. The pixbuf
+    // pixel-format check is kept only as a defensive OR fallback (it can only ever add
+    // bit_depth=10, never remove it, so it cannot regress existing output) until real
+    // HDR10/HLG/DoVi hardware verification on macOS confirms it is safe to drop.
+    enum AVPixelFormat decode_fmt = (enum AVPixelFormat)frame->format;
+    if (decode_fmt == AV_PIX_FMT_VIDEOTOOLBOX && frame->hw_frames_ctx && frame->hw_frames_ctx->data) {
+        const AVHWFramesContext* hwfc = (const AVHWFramesContext*)frame->hw_frames_ctx->data;
+        decode_fmt = hwfc->sw_format;
+    }
+    const AVPixFmtDescriptor* decode_desc = av_pix_fmt_desc_get(decode_fmt);
+    bool is_10bit_avframe = decode_desc && decode_desc->comp[0].depth > 8;
+
     bool is_10bit_pixbuf = (pf == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
                             pf == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange ||
                             pf == 0x78343230 || pf == 0x78663230 || pf == 0x70303130);
-    u->bit_depth = is_10bit_pixbuf ? 10 : 8;
+    u->bit_depth = (is_10bit_avframe || is_10bit_pixbuf) ? 10 : 8;
 
     AVRational sar = frame->sample_aspect_ratio;
     if ((sar.num <= 0 || sar.den <= 0) && st) {
@@ -285,6 +301,10 @@ static void dk_shim_build_color_uniforms(
         }
     }
 
+    // ADR-008 4.3: `rng` (AVFrame::color_range, falling back to the stream's
+    // codecpar::color_range above) is already the AVFrame-derived primary signal here;
+    // the pixbuf full-range pixel-format checks are the same kind of defensive OR
+    // fallback as the bit-depth check above, kept until hardware-verified removable.
     bool full_range = (rng == AVCOL_RANGE_JPEG ||
                        pf == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
                        pf == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange ||
@@ -658,128 +678,3 @@ void dk_plat_frame_release(CVPixelBufferRef pb) {
     if (pb) CVPixelBufferRelease(pb);
 }
 
-CGImageRef dk_shim_extract_thumbnail(const char* path, double target_sec) {
-    if (!path || !path[0]) return NULL;
-
-    void* fmt_raw = NULL;
-    void* disc_avio = NULL;
-    void* disc_ctx = NULL;
-    if (!dk_disc_open_thumbnail_input(path, &fmt_raw, &disc_avio, &disc_ctx)) {
-        return NULL;
-    }
-    AVFormatContext* fmt_ctx = (AVFormatContext*)fmt_raw;
-
-    int video_stream_idx = av_find_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
-    if (video_stream_idx < 0) {
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-
-    AVStream* st = fmt_ctx->streams[video_stream_idx];
-    const AVCodec* decoder = avcodec_find_decoder(st->codecpar->codec_id);
-    if (!decoder) {
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-
-    AVCodecContext* codec_ctx = avcodec_alloc_context3(decoder);
-    if (!codec_ctx) {
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-    if (avcodec_parameters_to_context(codec_ctx, st->codecpar) < 0) {
-        avcodec_free_context(&codec_ctx);
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-    codec_ctx->thread_count = 2;
-    if (avcodec_open2(codec_ctx, decoder, NULL) < 0) {
-        avcodec_free_context(&codec_ctx);
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-
-    if (target_sec > 0.05) {
-        dk_shim_seek_format(fmt_raw, disc_ctx, target_sec, true);
-        avcodec_flush_buffers(codec_ctx);
-    }
-
-    AVPacket* pkt = av_packet_alloc();
-    AVFrame* frame = av_frame_alloc();
-    bool got_frame = false;
-
-    int max_total_pkts = 1500;
-    int max_video_pkts = 120;
-    while (max_total_pkts-- > 0 && max_video_pkts > 0 && av_read_frame(fmt_ctx, pkt) >= 0) {
-        if (pkt->stream_index == video_stream_idx) {
-            max_video_pkts--;
-            if (avcodec_send_packet(codec_ctx, pkt) == 0) {
-                if (avcodec_receive_frame(codec_ctx, frame) == 0) {
-                    got_frame = true;
-                    av_packet_unref(pkt);
-                    break;
-                }
-            }
-        }
-        av_packet_unref(pkt);
-    }
-    if (!got_frame) {
-        avcodec_send_packet(codec_ctx, NULL);
-        if (avcodec_receive_frame(codec_ctx, frame) == 0) {
-            got_frame = true;
-        }
-    }
-
-    CGImageRef result_cg = NULL;
-    if (got_frame && frame->width > 0 && frame->height > 0) {
-        int src_w = frame->width;
-        int src_h = frame->height;
-        int dst_w = src_w;
-        int dst_h = src_h;
-        if (dst_w > 640) {
-            dst_h = (dst_h * 640) / dst_w;
-            dst_w = 640;
-        }
-        dst_w = (dst_w / 2) * 2;
-        dst_h = (dst_h / 2) * 2;
-        if (dst_w < 16) dst_w = 16;
-        if (dst_h < 16) dst_h = 16;
-
-        struct SwsContext* sws = sws_getContext(
-            src_w, src_h, (enum AVPixelFormat)frame->format,
-            dst_w, dst_h, AV_PIX_FMT_RGBA,
-            SWS_FAST_BILINEAR, NULL, NULL, NULL
-        );
-        if (sws) {
-            size_t byte_len = (size_t)dst_w * (size_t)dst_h * 4;
-            uint8_t* rgba_data = (uint8_t*)malloc(byte_len);
-            if (rgba_data) {
-                uint8_t* dst_data[4] = { rgba_data, NULL, NULL, NULL };
-                int dst_linesize[4] = { dst_w * 4, 0, 0, 0 };
-                sws_scale(sws, (const uint8_t* const*)frame->data, frame->linesize, 0, src_h, dst_data, dst_linesize);
-
-                CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-                CFDataRef cf_data = CFDataCreate(kCFAllocatorDefault, rgba_data, (CFIndex)byte_len);
-                CGDataProviderRef provider = CGDataProviderCreateWithCFData(cf_data);
-
-                result_cg = CGImageCreate(
-                    (size_t)dst_w, (size_t)dst_h, 8, 32, (size_t)(dst_w * 4), cs,
-                    (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrderDefault,
-                    provider, NULL, true, kCGRenderingIntentDefault
-                );
-
-                CGDataProviderRelease(provider);
-                CFRelease(cf_data);
-                CGColorSpaceRelease(cs);
-                free(rgba_data);
-            }
-            sws_freeContext(sws);
-        }
-    }
-
-    av_frame_free(&frame);
-    av_packet_free(&pkt);
-    avcodec_free_context(&codec_ctx);
-    dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-    return result_cg;
-}
