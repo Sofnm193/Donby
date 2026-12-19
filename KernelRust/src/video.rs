@@ -2,9 +2,9 @@ use crate::abi::{NativeImageRef, NativeFrameRef, DKGpuColorUniforms, DKPlayerSta
 use crate::clock::{elapsed_since_ns, load_f64, steady_now_ns, store_f64};
 use crate::ffi::{
     dk_shim_close_codec, dk_shim_extract_thumbnail, dk_shim_is_eagain,
-    dk_shim_is_eof, dk_shim_open_video_decoder, dk_shim_process_video_frame,
+    dk_shim_is_eof, dk_plat_hw_open_video_decoder, dk_shim_process_video_frame,
     dk_shim_receive_frame, dk_shim_send_packet, dk_shim_set_codec_skip_nonref,
-    dk_shim_unref_hw_ctx, AvFrame, OwnedNativeFrame,
+    dk_plat_hw_dev_ctx_release, AvFrame, OwnedNativeFrame,
 };
 use crate::player::{DKPlayer, VideoFrameEntry};
 use crate::{emit_log, normalize_path_or_url};
@@ -51,7 +51,7 @@ impl DKPlayer {
         let mut old_hw = vc.1 as *mut c_void;
         unsafe {
             dk_shim_close_codec(&mut old_ctx);
-            dk_shim_unref_hw_ctx(&mut old_hw);
+            dk_plat_hw_dev_ctx_release(&mut old_hw);
         }
         vc.0 = 0;
         vc.1 = 0;
@@ -62,7 +62,7 @@ impl DKPlayer {
         let mut is_hw = false;
         let mut dec_name = [0 as c_char; 32];
         let rc = unsafe {
-            dk_shim_open_video_decoder(
+            dk_plat_hw_open_video_decoder(
                 fmt,
                 v_idx,
                 false,

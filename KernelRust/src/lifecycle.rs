@@ -4,12 +4,12 @@ use crate::abi::{
 };
 use crate::clock::{steady_now_ns, store_f64};
 use crate::ffi::{
-    dk_shim_alloc_hw_fmt_ctx, dk_shim_averror_eio, dk_shim_averror_enosys, dk_shim_averror_eof,
+    dk_plat_hw_fmt_ctx_create, dk_shim_averror_eio, dk_shim_averror_enosys, dk_shim_averror_eof,
     dk_shim_averror_exit, dk_shim_close_codec, dk_shim_close_format, dk_shim_close_swr,
-    dk_shim_format_summary, dk_shim_free_hw_fmt_ctx, dk_shim_get_stream_meta,
+    dk_shim_format_summary, dk_plat_hw_fmt_ctx_release, dk_shim_get_stream_meta,
     dk_shim_install_ffmpeg_log_bridge, dk_shim_is_hevc_stream, dk_shim_open_audio_decoder,
-    dk_shim_open_format, dk_shim_open_video_decoder, dk_shim_reclaim_memory,
-    dk_plat_video_release_sw_resources, dk_shim_set_codec_skip_nonref, dk_shim_unref_hw_ctx,
+    dk_shim_open_format, dk_plat_hw_open_video_decoder, dk_shim_reclaim_memory,
+    dk_plat_video_release_sw_resources, dk_shim_set_codec_skip_nonref, dk_plat_hw_dev_ctx_release,
     ffmpeg_err_string, DKShimStreamMeta,
 };
 use crate::player::{AudioCodecState, CustomIoSlot, DKPlayer, SwVideoState, MAX_CACHED_STREAM_TYPES};
@@ -109,7 +109,7 @@ pub(crate) unsafe extern "C" fn avio_seek_thunk(
 pub(crate) unsafe fn create_raw() -> *mut DKPlayer {
     dk_shim_install_ffmpeg_log_bridge();
     let raw = Box::into_raw(Box::new(DKPlayer::new()));
-    let hw_ctx = dk_shim_alloc_hw_fmt_ctx(
+    let hw_ctx = dk_plat_hw_fmt_ctx_create(
         raw as *mut c_void,
         is_vt_failed_thunk,
         on_sw_format_selected_thunk,
@@ -141,7 +141,7 @@ pub(crate) unsafe fn destroy_raw(player: *mut DKPlayer) {
     (*player).close_session();
 
     let mut hw_opaque = (*player).hw_fmt_ctx_opaque.swap(ptr::null_mut(), Ordering::AcqRel);
-    dk_shim_free_hw_fmt_ctx(&mut hw_opaque);
+    dk_plat_hw_fmt_ctx_release(&mut hw_opaque);
 
     drop(Box::from_raw(player));
     dk_shim_reclaim_memory();
@@ -461,7 +461,7 @@ impl DKPlayer {
                 let mut hw_ctx: *mut c_void = ptr::null_mut();
                 let mut is_hw = false;
                 let mut dec_name = [0 as c_char; 32];
-                let mut vrc = dk_shim_open_video_decoder(
+                let mut vrc = dk_plat_hw_open_video_decoder(
                     fmt_ctx,
                     idx,
                     hw_decode,
@@ -474,7 +474,7 @@ impl DKPlayer {
                 );
                 if vrc < 0 && hw_decode {
                     self.vt_failed.store(true, Ordering::Release);
-                    vrc = dk_shim_open_video_decoder(
+                    vrc = dk_plat_hw_open_video_decoder(
                         fmt_ctx,
                         idx,
                         false,
@@ -759,7 +759,7 @@ impl DKPlayer {
             let mut vctx = vc.0 as *mut c_void;
             let mut hw = vc.1 as *mut c_void;
             dk_shim_close_codec(&mut vctx);
-            dk_shim_unref_hw_ctx(&mut hw);
+            dk_plat_hw_dev_ctx_release(&mut hw);
             *vc = (0, 0);
         }
 

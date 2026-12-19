@@ -166,14 +166,14 @@ extern "C" {
     ) -> c_int;
     pub fn dk_shim_is_hevc_stream(fmt: *const c_void, stream_idx: i32) -> bool;
 
-    pub fn dk_shim_alloc_hw_fmt_ctx(
+    pub fn dk_plat_hw_fmt_ctx_create(
         rust_opaque: *mut c_void,
         is_vt_failed: unsafe extern "C" fn(*mut c_void) -> bool,
         on_sw_format_selected: unsafe extern "C" fn(*mut c_void),
     ) -> *mut c_void;
-    pub fn dk_shim_free_hw_fmt_ctx(ptr: *mut *mut c_void);
+    pub fn dk_plat_hw_fmt_ctx_release(ptr: *mut *mut c_void);
 
-    pub fn dk_shim_open_video_decoder(
+    pub fn dk_plat_hw_open_video_decoder(
         fmt: *const c_void,
         stream_idx: i32,
         hw_decode: bool,
@@ -185,7 +185,7 @@ extern "C" {
         out_dec_name: *mut c_char,
     ) -> c_int;
     pub fn dk_shim_close_codec(codec_ctx: *mut *mut c_void);
-    pub fn dk_shim_unref_hw_ctx(hw_ctx: *mut *mut c_void);
+    pub fn dk_plat_hw_dev_ctx_release(hw_ctx: *mut *mut c_void);
     pub fn dk_shim_send_packet(codec_ctx: *mut c_void, pkt: *const c_void) -> c_int;
     pub fn dk_shim_receive_frame(codec_ctx: *mut c_void, frame: *mut c_void) -> c_int;
     pub fn dk_shim_flush_codec(codec_ctx: *mut c_void);

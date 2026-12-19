@@ -28,10 +28,10 @@ typedef struct {
     void* rust_opaque;
     bool (*is_vt_failed)(void*);
     void (*on_sw_format_selected)(void*);
-} DKShimHwFormatCtx;
+} DKPlatHwFormatCtx;
 
-static enum AVPixelFormat dk_shim_get_hw_format(AVCodecContext* ctx, const enum AVPixelFormat* pix_fmts) {
-    DKShimHwFormatCtx* hctx = ctx ? (DKShimHwFormatCtx*)ctx->opaque : NULL;
+static enum AVPixelFormat dk_plat_hw_get_format(AVCodecContext* ctx, const enum AVPixelFormat* pix_fmts) {
+    DKPlatHwFormatCtx* hctx = ctx ? (DKPlatHwFormatCtx*)ctx->opaque : NULL;
     bool vt_failed = (hctx && hctx->is_vt_failed) ? hctx->is_vt_failed(hctx->rust_opaque) : false;
     if (!vt_failed) {
         for (const enum AVPixelFormat* p = pix_fmts; *p != AV_PIX_FMT_NONE; p++) {
@@ -51,10 +51,10 @@ static enum AVPixelFormat dk_shim_get_hw_format(AVCodecContext* ctx, const enum 
     return AV_PIX_FMT_NONE;
 }
 
-void* dk_shim_alloc_hw_fmt_ctx(
+void* dk_plat_hw_fmt_ctx_create(
     void* rust_opaque, bool (*is_vt_failed)(void*), void (*on_sw_format_selected)(void*)
 ) {
-    DKShimHwFormatCtx* p = (DKShimHwFormatCtx*)calloc(1, sizeof(DKShimHwFormatCtx));
+    DKPlatHwFormatCtx* p = (DKPlatHwFormatCtx*)calloc(1, sizeof(DKPlatHwFormatCtx));
     if (p) {
         p->rust_opaque = rust_opaque;
         p->is_vt_failed = is_vt_failed;
@@ -63,14 +63,14 @@ void* dk_shim_alloc_hw_fmt_ctx(
     return p;
 }
 
-void dk_shim_free_hw_fmt_ctx(void** ptr) {
+void dk_plat_hw_fmt_ctx_release(void** ptr) {
     if (ptr && *ptr) {
         free(*ptr);
         *ptr = NULL;
     }
 }
 
-int dk_shim_open_video_decoder(
+int dk_plat_hw_open_video_decoder(
     const void* fmt_raw, int32_t stream_idx, bool hw_decode, int32_t sw_threads,
     void* hw_fmt_ctx_opaque, void** out_codec_ctx, void** out_hw_ctx,
     bool* out_is_hw, char out_dec_name[32]
@@ -110,7 +110,7 @@ int dk_shim_open_video_decoder(
     if (hw_decode) {
         if (av_hwdevice_ctx_create(&hw_dev, AV_HWDEVICE_TYPE_VIDEOTOOLBOX, NULL, NULL, 0) == 0 && hw_dev) {
             ctx->hw_device_ctx = av_buffer_ref(hw_dev);
-            ctx->get_format = dk_shim_get_hw_format;
+            ctx->get_format = dk_plat_hw_get_format;
             ctx->hwaccel_flags |= AV_HWACCEL_FLAG_IGNORE_LEVEL |
                                   AV_HWACCEL_FLAG_ALLOW_HIGH_DEPTH |
                                   AV_HWACCEL_FLAG_ALLOW_PROFILE_MISMATCH;
@@ -138,7 +138,7 @@ int dk_shim_open_video_decoder(
     return 0;
 }
 
-void dk_shim_unref_hw_ctx(void** hw_ctx) {
+void dk_plat_hw_dev_ctx_release(void** hw_ctx) {
     if (hw_ctx && *hw_ctx) {
         AVBufferRef* b = (AVBufferRef*)(*hw_ctx);
         av_buffer_unref(&b);

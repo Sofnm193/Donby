@@ -135,16 +135,16 @@ void dk_shim_set_codec_skip_nonref(void* codec_ctx, bool skip_nonref);
 void dk_shim_reclaim_memory(void);
 
 // VideoToolbox, IOSurface pool, HDR/DoVi color uniforms, and thumbnails (dk_ffi_video.c)
-void* dk_shim_alloc_hw_fmt_ctx(
+void* dk_plat_hw_fmt_ctx_create(
     void* rust_opaque, bool (*is_vt_failed)(void*), void (*on_sw_format_selected)(void*)
 );
-void dk_shim_free_hw_fmt_ctx(void** ptr);
-int dk_shim_open_video_decoder(
+void dk_plat_hw_fmt_ctx_release(void** ptr);
+int dk_plat_hw_open_video_decoder(
     const void* fmt_raw, int32_t stream_idx, bool hw_decode, int32_t sw_threads,
     void* hw_fmt_ctx_opaque, void** out_codec_ctx, void** out_hw_ctx,
     bool* out_is_hw, char out_dec_name[32]
 );
-void dk_shim_unref_hw_ctx(void** hw_ctx);
+void dk_plat_hw_dev_ctx_release(void** hw_ctx);
 CVPixelBufferRef dk_shim_process_video_frame(
     const void* frame_raw, const void* fmt_raw, int32_t video_stream_idx,
     uint8_t stream_dovi_profile, double fallback_fps, double prev_pts,
