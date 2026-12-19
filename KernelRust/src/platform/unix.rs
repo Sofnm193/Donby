@@ -4,8 +4,28 @@ pub const DARWIN_SEEK_HOLE: i32 = 3;
 pub const DARWIN_SEEK_DATA: i32 = 4;
 pub const DARWIN_ENXIO: i32 = 6;
 
+/// Platform-neutral `SEEK_DATA`/`SEEK_HOLE` `lseek` whence values. On macOS these alias the
+/// Darwin constants above (zero behavior change). The numeric values are swapped on Linux
+/// (`SEEK_DATA=3`/`SEEK_HOLE=4`) relative to Darwin -- Linux-only dev-sandbox fix so
+/// `is_byte_range_allocated`/`enumerate_allocated_extents` resolve real holes/data correctly
+/// instead of being silently backwards; not part of the shipped Donby product (macOS 13+ only
+/// per README).
+#[cfg(target_os = "macos")]
+const SEEK_DATA_WHENCE: i32 = DARWIN_SEEK_DATA;
+#[cfg(target_os = "macos")]
+const SEEK_HOLE_WHENCE: i32 = DARWIN_SEEK_HOLE;
+#[cfg(all(target_os = "linux", not(target_os = "macos")))]
+const SEEK_DATA_WHENCE: i32 = 3;
+#[cfg(all(target_os = "linux", not(target_os = "macos")))]
+const SEEK_HOLE_WHENCE: i32 = 4;
+
 extern "C" {
     fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
+    fn setenv(name: *const c_char, value: *const c_char, overwrite: i32) -> i32;
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
     fn sysctlbyname(
         name: *const c_char,
         oldp: *mut c_void,
@@ -13,10 +33,10 @@ extern "C" {
         newp: *const c_void,
         newlen: usize,
     ) -> i32;
-    fn setenv(name: *const c_char, value: *const c_char, overwrite: i32) -> i32;
 }
 
 /// Returns physical system RAM in bytes via `sysctlbyname("hw.memsize")`, or `None` on failure.
+#[cfg(target_os = "macos")]
 pub fn physical_memory_bytes() -> Option<u64> {
     let mut mem_bytes: u64 = 0;
     let mut size = std::mem::size_of::<u64>();
@@ -35,6 +55,26 @@ pub fn physical_memory_bytes() -> Option<u64> {
     } else {
         None
     }
+}
+
+/// Returns physical system RAM in bytes by reading `/proc/meminfo` (`MemTotal`), or `None` on
+/// failure. Linux-only dev-sandbox fallback so this crate links/tests outside macOS; not part of
+/// the shipped Donby product (macOS 13+ only per README).
+#[cfg(all(target_os = "linux", not(target_os = "macos")))]
+pub fn physical_memory_bytes() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            let kb: u64 = rest.trim().trim_end_matches(" kB").trim().parse().ok()?;
+            return Some(kb.saturating_mul(1024));
+        }
+    }
+    None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn physical_memory_bytes() -> Option<u64> {
+    None
 }
 
 /// Returns `true` for an absolute local filesystem path (macOS/Linux: starts with `/`).
@@ -77,7 +117,7 @@ pub fn is_byte_range_allocated(fd: i32, file_size: u64, offset: u64, length: u64
         Ok(v) => v,
         Err(_) => return false,
     };
-    let data_start = unsafe { lseek(fd, off_i64, DARWIN_SEEK_DATA) };
+    let data_start = unsafe { lseek(fd, off_i64, SEEK_DATA_WHENCE) };
     if data_start < 0 {
         let err = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         return err != DARWIN_ENXIO;
@@ -85,7 +125,7 @@ pub fn is_byte_range_allocated(fd: i32, file_size: u64, offset: u64, length: u64
     if data_start as u64 != offset {
         return false;
     }
-    let hole_start = unsafe { lseek(fd, off_i64, DARWIN_SEEK_HOLE) };
+    let hole_start = unsafe { lseek(fd, off_i64, SEEK_HOLE_WHENCE) };
     if hole_start < 0 {
         return true;
     }
@@ -102,7 +142,7 @@ pub fn enumerate_allocated_extents(fd: i32, logical_size: u64) -> Option<Vec<(u6
     let mut pos: u64 = 0;
     while pos < logical_size {
         let pos_i64 = i64::try_from(pos).ok()?;
-        let ds = unsafe { lseek(fd, pos_i64, DARWIN_SEEK_DATA) };
+        let ds = unsafe { lseek(fd, pos_i64, SEEK_DATA_WHENCE) };
         if ds < 0 {
             let err = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
             if err == DARWIN_ENXIO {
@@ -114,7 +154,7 @@ pub fn enumerate_allocated_extents(fd: i32, logical_size: u64) -> Option<Vec<(u6
         if data_start >= logical_size {
             break;
         }
-        let hs = unsafe { lseek(fd, ds, DARWIN_SEEK_HOLE) };
+        let hs = unsafe { lseek(fd, ds, SEEK_HOLE_WHENCE) };
         if hs < 0 {
             return None;
         }
