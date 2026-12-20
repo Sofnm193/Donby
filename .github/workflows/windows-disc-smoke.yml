@@ -112,12 +112,16 @@ jobs:
           set FFINC=${{ steps.ffmpeg-inc.outputs.dir }}
           set DISCDEPS=${{ runner.temp }}\donby-deps-windows\include
           set INCS=/ISources\DonbyKernelC\include /I%FFINC% /I%DISCDEPS%
-          cl /c /nologo /std:c17 /MD %INCS% /EHsc Sources\DonbyKernelC\dk_ffi_disc.c
+          rem /Fo pins the .obj output path explicitly -- cl.exe's default (no
+          rem /Fo) writes <basename>.obj into the CURRENT directory, not next to
+          rem the source file, which would silently break the CRT-check step
+          rem below (it looks for the .obj next to the .c file).
+          cl /c /nologo /std:c17 /MD %INCS% /EHsc /FoSources\DonbyKernelC\dk_ffi_disc.obj Sources\DonbyKernelC\dk_ffi_disc.c
           if %ERRORLEVEL% neq 0 (
             echo dk_ffi_disc.c failed to compile ^(exit %ERRORLEVEL%^)
             exit /b 1
           )
-          cl /c /nologo /std:c17 /MD %INCS% /EHsc Sources\DonbyKernelC\dk_ffi_disc_dvd.c
+          cl /c /nologo /std:c17 /MD %INCS% /EHsc /FoSources\DonbyKernelC\dk_ffi_disc_dvd.obj Sources\DonbyKernelC\dk_ffi_disc_dvd.c
           if %ERRORLEVEL% neq 0 (
             echo dk_ffi_disc_dvd.c failed to compile ^(exit %ERRORLEVEL%^)
             exit /b 1
