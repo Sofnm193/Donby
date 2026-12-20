@@ -1,0 +1,121 @@
+name: Windows Kernel Rust Smoke Test (cargo build + test, x86_64-pc-windows-msvc)
+
+# The ONLY CI coverage for the Rust playback kernel (KernelRust/) on Windows.
+#
+# Scope, on purpose:
+#   - Natively builds and unit-tests the `donby_kernel_rs` crate on a real
+#     Windows runner for the `x86_64-pc-windows-msvc` target (this is a
+#     native build on windows-latest, not a cross-compile -- the runner's
+#     host triple already is x86_64-pc-windows-msvc).
+#   - This is the regression guard for KernelRust/src/platform/windows.rs,
+#     including the FSCTL_QUERY_ALLOCATED_RANGES sparse-file backend
+#     (is_byte_range_allocated / enumerate_allocated_extents, commit
+#     8266335), which until this workflow existed had been verified exactly
+#     once, by hand, in a one-off `cargo check` and was never run against a
+#     real NTFS volume in CI.
+#   - Runs the full `cargo test` suite (all 40 #[test] fns in the crate) on
+#     the real Windows filesystem, then explicitly asserts that the two
+#     sparse-file regression tests in net/disk_reconcile.rs
+#     (`contiguous_cached_end_offset_scans_words_and_stops_at_hole`,
+#     `sparse_direct_write_and_tombstone_prevent_zombie_files`) were
+#     actually executed and passed -- not merely that the suite exited 0.
+#   - Does NOT build Sources/DonbyKernelC (the C11 FFI shim), does NOT link
+#     donby_kernel.dll, and does NOT touch the Swift app -- see
+#     windows-disc-smoke.yml (disc-port C objects) and
+#     windows-libass-smoke.yml (libass link+run) for those. Wiring this
+#     crate into an actual Windows DLL/app build is a separate, later step
+#     (ADR-008).
+on:
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - 'KernelRust/**'
+      - '.github/workflows/windows-kernel-rust-smoke.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-kernel-rust-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: cargo build + test (x86_64-pc-windows-msvc)
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure x86_64-pc-windows-msvc target is installed
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          rustc --version
+          cargo --version
+          rustup show
+
+      - name: Cache cargo registry + KernelRust build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\.cargo\registry
+            ~\.cargo\git
+            KernelRust\target
+          # Bump the trailing version suffix if KernelRust/Cargo.lock's dependency
+          # set changes shape in a way that should invalidate old caches.
+          key: kernelrust-windows-msvc-${{ hashFiles('KernelRust/Cargo.lock') }}-v1
+          restore-keys: |
+            kernelrust-windows-msvc-
+
+      - name: cargo build --release (donby_kernel_rs, x86_64-pc-windows-msvc)
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path KernelRust\Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed (exit $LASTEXITCODE)" }
+          $lib = "KernelRust\target\x86_64-pc-windows-msvc\release\donby_kernel_rs.lib"
+          if (-not (Test-Path $lib)) { throw "expected staticlib output not found: $lib" }
+          Write-Host "==> Built $lib"
+
+      - name: cargo test (full suite, real NTFS, x86_64-pc-windows-msvc)
+        id: cargo-test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $logPath = "cargo_test_output.txt"
+          cargo test --manifest-path KernelRust\Cargo.toml --target x86_64-pc-windows-msvc -- --nocapture 2>&1 | Tee-Object -FilePath $logPath
+          $testExit = $LASTEXITCODE
+          "log-path=$logPath" >> $env:GITHUB_OUTPUT
+          if ($testExit -ne 0) { throw "cargo test exited with code $testExit -- see output above" }
+
+      - name: Verify sparse-file (FSCTL_QUERY_ALLOCATED_RANGES) regression tests actually ran
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $log = Get-Content "${{ steps.cargo-test.outputs.log-path }}" -Raw
+
+          # Guard against a silently-narrowed test selection (e.g. an accidental
+          # `--test` filter added later) hiding the sparse-file coverage behind a
+          # green, but incomplete, run.
+          $requiredTests = @(
+            "disk_reconcile::tests::contiguous_cached_end_offset_scans_words_and_stops_at_hole",
+            "disk_reconcile::tests::sparse_direct_write_and_tombstone_prevent_zombie_files",
+            "disk_store::tests::read_bytes_disk_path_and_unpinned_spill_cap"
+          )
+          foreach ($t in $requiredTests) {
+            if ($log -notmatch [regex]::Escape($t)) {
+              throw "required test not found in cargo test output (renamed, removed, or filtered out?): $t"
+            }
+            if ($log -notmatch ([regex]::Escape($t) + "\s*\.\.\.\s*ok")) {
+              throw "required test ran but did not report 'ok': $t -- see full log above"
+            }
+            Write-Host "==> confirmed passed: $t"
+          }
+
+          if ($log -notmatch "test result: ok\. 40 passed; 0 failed") {
+            throw "expected exactly 'test result: ok. 40 passed; 0 failed' in cargo test output -- actual test count changed (add/remove a test? update this workflow's expected count alongside it) or a failure occurred"
+          }
+
+          Write-Host "==> Full KernelRust suite (40 tests) passed on real Windows/NTFS, sparse-file backend confirmed exercised."
