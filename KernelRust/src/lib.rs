@@ -8,19 +8,36 @@ pub mod subtitle;
 pub mod tls;
 pub mod vad;
 
+// Gated behind `full-kernel` (on by default -- see Cargo.toml) because these modules
+// call into Sources/DonbyKernelC's dk_plat_*/dk_shim_*/ass_* C FFI, which has no
+// implementation when KernelRust is built in isolation (no DonbyKernelC, no DLL).
+// The only consumer of `--no-default-features` is windows-kernel-rust-smoke.yml.
+#[cfg(feature = "full-kernel")]
 mod audio;
+#[cfg(feature = "full-kernel")]
 mod c_api;
+#[cfg(feature = "full-kernel")]
 mod c_api_net;
+#[cfg(feature = "full-kernel")]
 mod demux;
+#[cfg(feature = "full-kernel")]
 mod lifecycle;
+#[cfg(feature = "full-kernel")]
 mod player;
+#[cfg(feature = "full-kernel")]
 mod thumbnail;
+#[cfg(feature = "full-kernel")]
 mod tracks;
+#[cfg(feature = "full-kernel")]
 mod video;
 
+#[cfg(feature = "full-kernel")]
 pub use c_api::*;
+#[cfg(feature = "full-kernel")]
 pub use c_api_net::*;
+#[cfg(feature = "full-kernel")]
 pub use player::DKPlayer;
+#[cfg(feature = "full-kernel")]
 pub use thumbnail::*;
 
 use std::ffi::{c_char, c_int, c_void, CString};
@@ -29,8 +46,11 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 static LOG_CALLBACK: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+#[cfg(feature = "full-kernel")]
 static LIVE_PLAYERS: OnceLock<Mutex<Vec<usize>>> = OnceLock::new();
 
+// Only used by player.rs/lifecycle.rs/c_api*.rs, all gated behind `full-kernel`.
+#[cfg(feature = "full-kernel")]
 pub(crate) fn live_players() -> &'static Mutex<Vec<usize>> {
     LIVE_PLAYERS.get_or_init(|| Mutex::new(Vec::new()))
 }
@@ -65,10 +85,13 @@ pub unsafe extern "C" fn dk_rust_forward_ffmpeg_log(level: c_int, message: *cons
     cb(level, message);
 }
 
+// Only used by c_api.rs/c_api_net.rs, gated behind `full-kernel`.
+#[cfg(feature = "full-kernel")]
 pub(crate) struct ReaderGuard<'a> {
     pub(crate) player: Option<&'a DKPlayer>,
 }
 
+#[cfg(feature = "full-kernel")]
 impl<'a> ReaderGuard<'a> {
     pub(crate) unsafe fn acquire(raw: *mut DKPlayer) -> Self {
         if raw.is_null() {
@@ -89,6 +112,7 @@ impl<'a> ReaderGuard<'a> {
     }
 }
 
+#[cfg(feature = "full-kernel")]
 impl Drop for ReaderGuard<'_> {
     fn drop(&mut self) {
         if let Some(p) = self.player {

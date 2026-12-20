@@ -13,8 +13,17 @@ name: Windows Kernel Rust Smoke Test (cargo build + test, x86_64-pc-windows-msvc
 #     8266335), which until this workflow existed had been verified exactly
 #     once, by hand, in a one-off `cargo check` and was never run against a
 #     real NTFS volume in CI.
-#   - Runs the full `cargo test` suite (all 40 #[test] fns in the crate) on
-#     the real Windows filesystem, then explicitly asserts that the two
+#   - Runs `cargo test --no-default-features` (33 of the crate's 40 #[test]
+#     fns) on the real Windows filesystem. `--no-default-features` excludes
+#     the `full-kernel` feature (on by default everywhere else -- see
+#     KernelRust/Cargo.toml), which gates out the 9 modules (audio, c_api,
+#     c_api_net, demux, lifecycle, player, thumbnail, tracks, video) that
+#     call into Sources/DonbyKernelC's dk_plat_*/dk_shim_*/ass_* C FFI --
+#     unimplemented here since this job builds KernelRust in isolation, not
+#     the C shim or the DLL. Those 9 modules carry 7 of the 40 #[test] fns
+#     (player.rs x3, tracks.rs x2, thumbnail.rs x2); the other 33, including
+#     every test this job cares about below, do not touch that FFI surface.
+#     Then explicitly asserts that the two
 #     sparse-file regression tests in net/disk_reconcile.rs
 #     (`contiguous_cached_end_offset_scans_words_and_stops_at_hole`,
 #     `sparse_direct_write_and_tombstone_prevent_zombie_files`) were
@@ -85,7 +94,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $logPath = "cargo_test_output.txt"
-          cargo test --manifest-path KernelRust\Cargo.toml --target x86_64-pc-windows-msvc -- --nocapture 2>&1 | Tee-Object -FilePath $logPath
+          cargo test --no-default-features --manifest-path KernelRust\Cargo.toml --target x86_64-pc-windows-msvc -- --nocapture 2>&1 | Tee-Object -FilePath $logPath
           $testExit = $LASTEXITCODE
           "log-path=$logPath" >> $env:GITHUB_OUTPUT
           if ($testExit -ne 0) { throw "cargo test exited with code $testExit -- see output above" }
@@ -114,8 +123,8 @@ jobs:
             Write-Host "==> confirmed passed: $t"
           }
 
-          if ($log -notmatch "test result: ok\. 40 passed; 0 failed") {
-            throw "expected exactly 'test result: ok. 40 passed; 0 failed' in cargo test output -- actual test count changed (add/remove a test? update this workflow's expected count alongside it) or a failure occurred"
+          if ($log -notmatch "test result: ok\. 33 passed; 0 failed") {
+            throw "expected exactly 'test result: ok. 33 passed; 0 failed' in cargo test output (33 = 40 total minus the 7 full-kernel-gated FFI tests excluded by --no-default-features) -- actual test count changed (add/remove a test, or a feature-gating change shifted which tests compile? update this workflow's expected count alongside it) or a failure occurred"
           }
 
-          Write-Host "==> Full KernelRust suite (40 tests) passed on real Windows/NTFS, sparse-file backend confirmed exercised."
+          Write-Host "==> KernelRust suite (33 of 40 tests; 7 full-kernel-gated FFI tests excluded via --no-default-features) passed on real Windows/NTFS, sparse-file backend confirmed exercised."
