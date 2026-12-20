@@ -1,3 +1,4 @@
+use crate::clock_probe::ClockProbe;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -44,6 +45,8 @@ pub struct ClockState {
     pub(crate) fallback_clock_ns: AtomicI64,
     pub(crate) ext_clock_base_pts_bits: AtomicU64,
     pub(crate) ext_clock_start_ns: AtomicI64,
+    /// Opt-in `DONBY_CLOCK_PROBE` diagnostics; read-only with respect to the fields above.
+    pub(crate) probe: ClockProbe,
 }
 
 impl Default for ClockState {
@@ -59,6 +62,7 @@ impl Default for ClockState {
             fallback_clock_ns: AtomicI64::new(0),
             ext_clock_base_pts_bits: AtomicU64::new(0.0f64.to_bits()),
             ext_clock_start_ns: AtomicI64::new(0),
+            probe: ClockProbe::default(),
         }
     }
 }
@@ -76,6 +80,7 @@ impl ClockState {
         self.audio_clock_calibrated.store(false, Ordering::Release);
         self.fallback_clock_ns.store(now, Ordering::Release);
         self.ext_clock_start_ns.store(now, Ordering::Release);
+        self.probe.reset();
     }
 }
 

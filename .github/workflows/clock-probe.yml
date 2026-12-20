@@ -1,0 +1,79 @@
+name: Clock Probe (headless audio clock measurement)
+
+# Manual-only diagnostics: plays an audio-only file through the real kernel on macOS runners and
+# classifies AudioQueue sample-time semantics via DONBY_CLOCK_PROBE. Never builds or publishes releases.
+on:
+  workflow_dispatch:
+    inputs:
+      segments:
+        description: "Rate schedule as rate:seconds list"
+        required: false
+        default: "1.0:20 2.0:20 0.5:20 1.0:10"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Clock probe (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            os: macos-15
+          - arch: x86_64
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg, libass, libbluray, libudfread & Rust toolchain
+        run: |
+          brew install ffmpeg libass libbluray libudfread
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+          fi
+
+      - name: Inspect audio output devices
+        id: audio
+        run: |
+          system_profiler SPAudioDataType | tee audio_before.txt
+          if grep -q "Output Channels" audio_before.txt; then
+            echo "has_output=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "has_output=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Install BlackHole virtual output device (fallback)
+        if: steps.audio.outputs.has_output != 'true'
+        continue-on-error: true
+        run: |
+          brew install --cask blackhole-2ch
+          sudo killall coreaudiod || true
+          sleep 5
+          system_profiler SPAudioDataType | tee audio_after.txt
+
+      - name: Build & run headless clock probe
+        env:
+          DONBY_PROBE_OUT: build_kernel/clock_probe
+          SEGMENTS: ${{ inputs.segments }}
+        run: |
+          # Word splitting of SEGMENTS is intentional; clock_probe_ci.sh validates every token.
+          ./scripts/clock_probe_ci.sh ${SEGMENTS}
+
+      - name: Upload probe log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clock-probe-${{ matrix.arch }}
+          path: |
+            build_kernel/clock_probe/clock_probe.log
+            build_kernel/clock_probe/clock_probe.json
+            audio_*.txt
+          if-no-files-found: warn
