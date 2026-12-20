@@ -9,6 +9,14 @@ name: Windows Disc Smoke Test (libbluray/libudfread MSVC compile)
 #     then compiles (object-only, no link) the two ported disc files against
 #     real MSVC + real FFmpeg/libbluray/libudfread headers. This is a
 #     regression guard for the code port, not a production build.
+#   - Compiles the disc files with an explicit /MD (dynamic CRT), matching
+#     meson's default `b_vscrt=md` used by build_media_deps_windows.ps1 for
+#     libbluray/libudfread, and verifies via `dumpbin /directives` that both
+#     the disc-port objects and the libbluray/libudfread import libs agree on
+#     the dynamic CRT (MSVCRT/VCRUNTIME/UCRT, not LIBCMT/LIBVCRUNTIME/LIBUCRT).
+#     This guards against the exact regression class found in
+#     docs/agent/local/SPIKE5_LIBASS_WINDOWS_NOTES.md (a `cl` invocation with
+#     no explicit /MD/MT silently defaults to /MT, i.e. the static CRT).
 #   - Does NOT link into donby_kernel.dll, does NOT build the Rust kernel for
 #     Windows, and does NOT cover libass -- none of those are wired up yet
 #     (see ADR-008; Windows libass packaging is still a separate open item).
@@ -98,20 +106,76 @@ jobs:
         shell: pwsh
         run: pwsh -File scripts/build_media_deps_windows.ps1 -DepsPrefix "${{ runner.temp }}\donby-deps-windows"
 
-      - name: Compile dk_ffi_disc.c / dk_ffi_disc_dvd.c (MSVC, object-only)
+      - name: Compile dk_ffi_disc.c / dk_ffi_disc_dvd.c (MSVC, object-only, /MD)
         shell: cmd
         run: |
           set FFINC=${{ steps.ffmpeg-inc.outputs.dir }}
           set DISCDEPS=${{ runner.temp }}\donby-deps-windows\include
           set INCS=/ISources\DonbyKernelC\include /I%FFINC% /I%DISCDEPS%
-          cl /c /nologo /std:c17 %INCS% /EHsc Sources\DonbyKernelC\dk_ffi_disc.c
+          cl /c /nologo /std:c17 /MD %INCS% /EHsc Sources\DonbyKernelC\dk_ffi_disc.c
           if %ERRORLEVEL% neq 0 (
             echo dk_ffi_disc.c failed to compile ^(exit %ERRORLEVEL%^)
             exit /b 1
           )
-          cl /c /nologo /std:c17 %INCS% /EHsc Sources\DonbyKernelC\dk_ffi_disc_dvd.c
+          cl /c /nologo /std:c17 /MD %INCS% /EHsc Sources\DonbyKernelC\dk_ffi_disc_dvd.c
           if %ERRORLEVEL% neq 0 (
             echo dk_ffi_disc_dvd.c failed to compile ^(exit %ERRORLEVEL%^)
             exit /b 1
           )
-          echo Both disc files compiled clean.
+          echo Both disc files compiled clean with /MD.
+
+      - name: Verify CRT linkage consistency (disc port objects vs libbluray/libudfread)
+        # /MD above makes the disc-port objects reference the dynamic CRT import libs
+        # (MSVCRT/VCRUNTIME/UCRT). build_media_deps_windows.ps1 builds libbluray/
+        # libudfread via meson's default `b_vscrt=md`, i.e. the same dynamic CRT.
+        # Assert both sides agree -- this is the regression class documented in
+        # docs/agent/local/SPIKE5_LIBASS_WINDOWS_NOTES.md ("Critical finding: CRT
+        # linkage mismatch"), where an implicit /MT default caused 29 unresolved
+        # externals at actual link time. We don't have a full link target for the
+        # disc port yet (it depends on the rest of DonbyKernelC), so this checks
+        # the /DEFAULTLIB CRT directives directly via dumpbin as a stand-in.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dumpbin = (Get-Command dumpbin.exe -ErrorAction SilentlyContinue)
+          if (-not $dumpbin) { throw "dumpbin.exe not found on PATH -- expected inside the MSVC dev environment" }
+
+          function Get-CrtDefaultLibs($path) {
+            $out = & dumpbin /nologo /directives $path 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin /directives failed on $path`:`n$out" }
+            $libs = $out | Select-String -Pattern '/DEFAULTLIB:"([^"]+)"' -AllMatches |
+              ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value }
+            $crtLibs = $libs | Where-Object { $_ -match '^(?i)(LIBCMT|LIBCMTD|MSVCRT|MSVCRTD|LIBVCRUNTIME|VCRUNTIME|LIBUCRT|UCRT)$' }
+            return $crtLibs | Sort-Object -Unique
+          }
+
+          function Assert-DynamicCrt($label, $path) {
+            Write-Host "==> $label`: $path"
+            $crtLibs = Get-CrtDefaultLibs $path
+            Write-Host "    CRT /DEFAULTLIB directives: $($crtLibs -join ', ')"
+            $static = $crtLibs | Where-Object { $_ -match '^(?i)LIBCMTD?$' }
+            if ($static) {
+              throw "$label ($path) references the STATIC CRT ($($static -join ', ')) -- expected the dynamic CRT (MSVCRT/VCRUNTIME/UCRT) to match meson's b_vscrt=md build of libbluray/libudfread. Missing an explicit /MD?"
+            }
+            return $crtLibs
+          }
+
+          $discObjs = @(
+            "Sources\DonbyKernelC\dk_ffi_disc.obj",
+            "Sources\DonbyKernelC\dk_ffi_disc_dvd.obj"
+          )
+          foreach ($obj in $discObjs) {
+            if (-not (Test-Path $obj)) { throw "expected object file not found: $obj" }
+            Assert-DynamicCrt "Disc port object" $obj | Out-Null
+          }
+
+          $depLibs = @(
+            (Join-Path "${{ runner.temp }}\donby-deps-windows\lib" "bluray.lib"),
+            (Join-Path "${{ runner.temp }}\donby-deps-windows\lib" "udfread.lib")
+          )
+          foreach ($lib in $depLibs) {
+            if (-not (Test-Path $lib)) { throw "expected import lib not found: $lib" }
+            Assert-DynamicCrt "libbluray/libudfread import lib" $lib | Out-Null
+          }
+
+          Write-Host "==> CRT linkage consistent: disc-port objects and libbluray/libudfread import libs all reference the dynamic CRT."
