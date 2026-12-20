@@ -61,8 +61,16 @@ public struct TraktSettingsView: View {
             Button(L10n.t("common.cancel", "取消"), role: .cancel) {}
             Button(L10n.t("trakt.settings.action.003", "断开连接"), role: .destructive) {
                 Task {
-                    await trakt.disconnect()
-                    appState.showToast(L10n.t("trakt.settings.toast.004", "已断开 Trakt 连接"), icon: "checkmark.circle.fill")
+                    let result = await trakt.disconnect()
+                    if result.attempted && !result.remoteRevoked {
+                        appState.showToast(
+                            L10n.t("trakt.settings.toast.042", "已断开，但远程撤销失败，请前往 Trakt 已连接应用页面手动断开 Donby"),
+                            icon: "exclamationmark.triangle.fill",
+                            isError: true
+                        )
+                    } else {
+                        appState.showToast(L10n.t("trakt.settings.toast.004", "已断开 Trakt 连接"), icon: "checkmark.circle.fill")
+                    }
                 }
             }
         } message: {
@@ -145,11 +153,67 @@ public struct TraktSettingsView: View {
                 }
             }
 
+            if trakt.isConnected && trakt.needsReauthentication {
+                Divider().opacity(0.12)
+                reauthenticationBanner
+            }
+
             if !trakt.isConnected {
                 Divider().opacity(0.12)
                 oneClickAuthSection
             }
+
+            if !trakt.isConnected || trakt.needsReauthentication || trakt.lastDisconnectWarning != nil {
+                Divider().opacity(0.12)
+                VStack(alignment: .leading, spacing: 8) {
+                    if !trakt.isConnected && trakt.lastDisconnectWarning != nil {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(Color.orange)
+                            Text(L10n.t("trakt.settings.toast.042", "已断开，但远程撤销失败，请前往 Trakt 已连接应用页面手动断开 Donby"))
+                                .font(.system(size: 12))
+                                .foregroundStyle(DonbyGlassPalette.secondaryText(isLight: appState.isLightMode))
+                        }
+                    }
+                    connectedAppsLinkButton
+                }
+            }
         }
+    }
+
+    private var reauthenticationBanner: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color.orange)
+                Text(L10n.t("trakt.settings.label.043", "Trakt 授权已失效，需要重新登录"))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(DonbyGlassPalette.primaryText(isLight: appState.isLightMode))
+            }
+            primaryActionButton(title: L10n.t("trakt.settings.title.013", "重新登录"), systemImage: "arrow.clockwise") {
+                if trakt.authMode == .custom {
+                    isAdvancedExpanded = true
+                } else {
+                    trakt.startProxyBrowserAuthorization()
+                }
+            }
+        }
+    }
+
+    private var connectedAppsLinkButton: some View {
+        Button {
+            if let url = URL(string: TraktOAuthDefaults.connectedAppsURL) {
+                NSWorkspace.shared.open(url)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(L10n.t("trakt.settings.label.044", "管理已连接应用"))
+                Image(systemName: "arrow.up.right.square")
+            }
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(appState.accentColor)
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder

@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Episodi visti";
 "trakt.settings.title.051" = "Continua a guardare";
 "trakt.settings.toast.004" = "Trakt disconnesso";
+"trakt.settings.toast.042" = "Disconnesso, ma la revoca remota non e riuscita. Rimuovi manualmente Donby dalla pagina App connesse di Trakt.";
+"trakt.settings.label.043" = "L'autorizzazione Trakt e scaduta. Accedi di nuovo.";
+"trakt.settings.label.044" = "Gestisci app connesse";
 "trakt.settings.toast.030" = "Codice di attivazione %@ copiato";
 "trakt.sync.text.001" = "Il proxy di accesso non ha restituito un Client ID valido. Riprova più tardi.";
 "trakt.sync.text.002" = "Inserisci prima Client ID e Client Secret di Trakt";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "I controlli di riproduzione e il buffering seguono le regole del server Jellyfin SyncPlay.";
 "watchparty.entry.find_match" = "Abbina video";
 "watchparty.entry.waiting_host_media" = "Scegli un video per avviare la riproduzione sincronizzata";
+"player.sdrToHdr.title" = "SDR in HDR";
+"player.sdrToHdr.off" = "Disattivato";
+"player.sdrToHdr.natural" = "Naturale";
+"player.sdrToHdr.cinema" = "Cinema";
+"player.sdrToHdr.vivid" = "Vivido";
+"player.superFrame.title" = "Super Frame";
+"player.superFrame.off" = "Disattivato";
+"player.superFrame.low" = "Fluido";
+"player.superFrame.medium" = "Standard";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "Non disponibile con la GPU o stato termico attuale";
+"player.enhancement.section" = "Miglioramento immagine";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "HUD statistiche dettagliate";
+"player.statsHud.title" = "Telemetria di rendering";
+"player.statsHud.section.display" = "Schermo e FPS";
+"player.statsHud.section.itm" = "SDR a HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Decodifica e pipeline";
+"player.statsHud.status.active" = "ATTIVO";
+"player.statsHud.status.bypassed" = "BYPASSATO";
+"player.statsHud.status.off" = "SPENTO";

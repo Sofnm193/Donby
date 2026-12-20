@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "ნანახი სერიალები";
 "trakt.settings.title.051" = "ყურების გაგრძელება";
 "trakt.settings.toast.004" = "Trakt გაითიშა";
+"trakt.settings.toast.042" = "გათიშულია, მაგრამ დისტანციური გაუქმება ვერ მოხერხდა. ხელით წაშალეთ Donby Trakt-ის დაკავშირებული აპების გვერდიდან.";
+"trakt.settings.label.043" = "Trakt-ის ავტორიზაციას ვადა გაუვიდა. გთხოვთ ხელახლა შეხვიდეთ.";
+"trakt.settings.label.044" = "დაკავშირებული აპების მართვა";
 "trakt.settings.toast.030" = "აქტივაციის კოდი დაკოპირდა: %@";
 "trakt.sync.text.001" = "შესვლის პროქსიმ Client ID არ დააბრუნა, ცოტა ხანში სცადეთ";
 "trakt.sync.text.002" = "ჯერ შეიყვანეთ Trakt Client ID და Client Secret";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "დაკვრის კონტროლი და ბუფერიზაცია მიჰყვება Jellyfin SyncPlay სერვერის წესებს.";
 "watchparty.entry.find_match" = "ვიდეოს შედარება";
 "watchparty.entry.waiting_host_media" = "აირჩიეთ ვიდეო სინქრონული დაკვრის დასაწყებად";
+"player.sdrToHdr.title" = "SDR-დან HDR-ზე";
+"player.sdrToHdr.off" = "გამორთული";
+"player.sdrToHdr.natural" = "ბუნებრივი";
+"player.sdrToHdr.cinema" = "კინო";
+"player.sdrToHdr.vivid" = "კაშკაშა";
+"player.superFrame.title" = "სუპერ კადრი";
+"player.superFrame.off" = "გამორთული";
+"player.superFrame.low" = "გლუვი";
+"player.superFrame.medium" = "სტანდარტული";
+"player.superFrame.high" = "ულტრა";
+"player.superFrame.unavailable" = "მიუწვდომელია მიმდინარე GPU-ზე ან თერმულ მდგომარეობაში";
+"player.enhancement.section" = "გამოსახულების გაუმჯობესება";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "დეტალური სტატისტიკის HUD";
+"player.statsHud.title" = "რენდერის ტელემეტრია";
+"player.statsHud.section.display" = "ეკრანი და FPS";
+"player.statsHud.section.itm" = "SDR-დან HDR-ში (ITM v2)";
+"player.statsHud.section.superFrame" = "სუპერ ფრეიმი (MCFI)";
+"player.statsHud.section.playback" = "დეკოდირება და კონვეიერი";
+"player.statsHud.status.active" = "აქტიური";
+"player.statsHud.status.bypassed" = "გვერდის ავლით";
+"player.statsHud.status.off" = "გამორთული";

@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Gesehene Serien";
 "trakt.settings.title.051" = "Weiterschauen";
 "trakt.settings.toast.004" = "Trakt getrennt";
+"trakt.settings.toast.042" = "Getrennt, aber der Remote-Widerruf ist fehlgeschlagen. Bitte entferne Donby auf der Seite Verbundene Apps bei Trakt.";
+"trakt.settings.label.043" = "Die Trakt-Autorisierung ist abgelaufen. Bitte melde dich erneut an.";
+"trakt.settings.label.044" = "Verbundene Apps verwalten";
 "trakt.settings.toast.030" = "Aktivierungscode %@ kopiert";
 "trakt.sync.text.001" = "Anmeldeproxy lieferte keine gültige Client ID. Bitte später erneut versuchen.";
 "trakt.sync.text.002" = "Bitte zuerst Trakt Client ID und Client Secret eingeben";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Wiedergabesteuerung und Pufferung folgen den Jellyfin-SyncPlay-Serverregeln.";
 "watchparty.entry.find_match" = "Video zuordnen";
 "watchparty.entry.waiting_host_media" = "Wähle ein Video, um die synchrone Wiedergabe zu starten";
+"player.sdrToHdr.title" = "SDR zu HDR";
+"player.sdrToHdr.off" = "Aus";
+"player.sdrToHdr.natural" = "Natürlich";
+"player.sdrToHdr.cinema" = "Kino";
+"player.sdrToHdr.vivid" = "Lebendig";
+"player.superFrame.title" = "Super Frame";
+"player.superFrame.off" = "Aus";
+"player.superFrame.low" = "Sanft";
+"player.superFrame.medium" = "Standard";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "Bei aktueller GPU oder Temperatur nicht verfügbar";
+"player.enhancement.section" = "Bildverbesserung";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Detaillierte Statistik-HUD";
+"player.statsHud.title" = "Render-Telemetrie";
+"player.statsHud.section.display" = "Anzeige & FPS";
+"player.statsHud.section.itm" = "SDR zu HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Dekodierung & Pipeline";
+"player.statsHud.status.active" = "AKTIV";
+"player.statsHud.status.bypassed" = "UMGANGEN";
+"player.statsHud.status.off" = "AUS";

@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Series vistas";
 "trakt.settings.title.051" = "Seguir viendo";
 "trakt.settings.toast.004" = "Trakt desconectado";
+"trakt.settings.toast.042" = "Desconectado, pero fallo la revocacion remota. Desvincula Donby manualmente en la pagina de Aplicaciones conectadas de Trakt.";
+"trakt.settings.label.043" = "La autorizacion de Trakt ha caducado. Inicia sesion de nuevo.";
+"trakt.settings.label.044" = "Administrar aplicaciones conectadas";
 "trakt.settings.toast.030" = "Código de activación %@ copiado";
 "trakt.sync.text.001" = "El proxy de inicio de sesión no devolvió un Client ID válido. Inténtalo de nuevo más tarde.";
 "trakt.sync.text.002" = "Introduce primero el Client ID y el Client Secret de Trakt";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Los controles de reproducción y el búfer siguen las reglas del servidor Jellyfin SyncPlay.";
 "watchparty.entry.find_match" = "Emparejar video";
 "watchparty.entry.waiting_host_media" = "Elige un video para iniciar la reproducción sincronizada";
+"player.sdrToHdr.title" = "SDR a HDR";
+"player.sdrToHdr.off" = "Desactivado";
+"player.sdrToHdr.natural" = "Natural";
+"player.sdrToHdr.cinema" = "Cine";
+"player.sdrToHdr.vivid" = "Intenso";
+"player.superFrame.title" = "Super Frame";
+"player.superFrame.off" = "Desactivado";
+"player.superFrame.low" = "Suave";
+"player.superFrame.medium" = "Estándar";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "No disponible con la GPU o estado térmico actual";
+"player.enhancement.section" = "Mejora de imagen";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "HUD de estadísticas detalladas";
+"player.statsHud.title" = "Telemetría de renderizado";
+"player.statsHud.section.display" = "Pantalla y FPS";
+"player.statsHud.section.itm" = "SDR a HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Decodificación y canalización";
+"player.statsHud.status.active" = "ACTIVO";
+"player.statsHud.status.bypassed" = "OMITIDO";
+"player.statsHud.status.off" = "DESACTIVADO";

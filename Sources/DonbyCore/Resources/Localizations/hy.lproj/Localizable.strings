@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Դիտված սերիալներ";
 "trakt.settings.title.051" = "Շարունակել դիտումը";
 "trakt.settings.toast.004" = "Trakt-ն անջատվեց";
+"trakt.settings.toast.042" = "Անջատվել է, բայց հեռակա չեղարկումը ձախողվել է: Ձեռքով հեռացրեք Donby-ն Trakt-ի միացված հավելվածների էջից:";
+"trakt.settings.label.043" = "Trakt-ի թույլտվության ժամկետը լրացել է: Կրկին մուտք գործեք:";
+"trakt.settings.label.044" = "Կառավարել միացված հավելվածները";
 "trakt.settings.toast.030" = "Ակտիվացման կոդը պատճենվեց՝ %@";
 "trakt.sync.text.001" = "Մուտքի պրոքսին վավեր Client ID չվերադարձրեց։ Փորձեք մի փոքր ուշ։";
 "trakt.sync.text.002" = "Նախ լրացրեք Trakt Client ID-ն և Client Secret-ը";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Նվագարկման կառավարումը և բուֆերացումը հետևում են Jellyfin SyncPlay սերվերի կանոններին։";
 "watchparty.entry.find_match" = "Համադրել տեսանյութը";
 "watchparty.entry.waiting_host_media" = "Ընտրեք տեսանյութ՝ համաժամեցված նվագարկումը սկսելու համար";
+"player.sdrToHdr.title" = "SDR-ից HDR";
+"player.sdrToHdr.off" = "Անջատված";
+"player.sdrToHdr.natural" = "Բնական";
+"player.sdrToHdr.cinema" = "Կինո";
+"player.sdrToHdr.vivid" = "Վառ";
+"player.superFrame.title" = "Սուպեր կադր";
+"player.superFrame.off" = "Անջատված";
+"player.superFrame.low" = "Սահուն";
+"player.superFrame.medium" = "Ստանդարտ";
+"player.superFrame.high" = "Ուլտրա";
+"player.superFrame.unavailable" = "Անհասանելի է ընթացիկ GPU-ի կամ ջերմաստիճանի դեպքում";
+"player.enhancement.section" = "Պատկերի բարելավում";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Մանրամասն վիճակագրության HUD";
+"player.statsHud.title" = "Ռենդերինգի հեռաչափություն";
+"player.statsHud.section.display" = "Էկրան և FPS";
+"player.statsHud.section.itm" = "SDR-ից HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Ապակոդավորում և խողովակաշար";
+"player.statsHud.status.active" = "ԱԿՏԻՎ";
+"player.statsHud.status.bypassed" = "ՇՐՋԱՆՑՎԱԾ";
+"player.statsHud.status.off" = "ԱՆՋԱՏՎԱԾ";

@@ -1,6 +1,6 @@
 # App Sub-Map: Server, Files, Settings, Downloads & Utility Views
 
-> Last synced: `v2.2.28`. Parent: [app/INDEX.md](INDEX.md). Covers `ServerViews.swift`, `ServerConfigSheet.swift`, `Sources/DonbyApp/Views/*`, and `Sources/DonbyApp/WatchParty/*`.
+> Last synced: `v2.2.39`. Parent: [app/INDEX.md](INDEX.md). Covers `ServerViews.swift`, `ServerConfigSheet.swift`, `Sources/DonbyApp/Views/*`, and `Sources/DonbyApp/WatchParty/*`.
 
 ## 1. File Inventory & Responsibilities
 - **Servers & Line Switching**:
@@ -18,7 +18,7 @@
   - `Views/SettingsView+About.swift` — `aboutSettingsTab`, `shortcutRow`, `softwareUpdateCard`, `updateStateBanner`, `updateDateFormatter` (`AppUpdateManager.shared`).
   - `Views/SettingsView+Language.swift` — `DonbyInterfaceLanguageRow` General-settings picker bound to `DonbyLocaleManager.shared.selectedLanguage` (`DonbyLanguage.allCases` autonyms; switching updates UI text immediately via `revision`).
   - `Views/SettingsView+WatchParty.swift` — `WatchPartySettingsSection` hosted inside Settings for configuring Universal Watch Party display nickname, relay endpoint override, and default room control/sync preferences (`WatchPartySettings`).
-  - `Views/TraktSettingsView.swift` — `TraktSettingsView` Liquid Glass settings tab featuring default one-click browser OAuth login (via the thin OAuth proxy) in the account status card, collapsible advanced custom `Client ID`/`Client Secret` + 8-digit Device OAuth fallback section, sync behavior toggles, and cloud sync stats + manual sync button.
+  - `Views/TraktSettingsView.swift` — `TraktSettingsView` Liquid Glass settings tab featuring default one-click browser OAuth login (via the thin OAuth proxy) in the account status card, inline re-authentication banner (`needsReauthentication`), disconnect remote-revoke failure warning/toast (`lastDisconnectWarning`), one-click link to Trakt Connected Apps (`TraktOAuthDefaults.connectedAppsURL`), collapsible advanced custom `Client ID`/`Client Secret` + 8-digit Device OAuth fallback section, sync behavior toggles, and cloud sync stats + manual sync button.
 - **Downloads & Offline Library**:
   - `Views/DownloadsView.swift` — 3-scope Downloads hub (`已下载 | 传输队列 | 播放缓存`), 54pt header bar, offline library poster grid, series-grouped transfer queue with batch controls & confirmation alerts, streaming cache management, structural snapshot diffing, and token-guarded async reconciliation/disk scan (`scheduleRefreshDiskUsage`).
   - `Views/DownloadsView+SeriesDetail.swift` — `OfflineLibraryGroupCard`, `DownloadsSeriesBreadcrumbHeader` (with isolated episode search), `DownloadsSeriesDetailView` (season `DonbySegmentedControl` & sorted `SxxExx` `OfflineEpisodeRowCard` list), and `DownloadsQueueDisplayItem` series queue grouping.

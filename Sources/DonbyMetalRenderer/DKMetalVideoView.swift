@@ -198,8 +198,10 @@ public struct DKMetalVideoView: NSViewRepresentable {
     public let subtitleStyleRevision: Int
     public let subtitleRedrawTrigger: MetalSubtitleRedrawTrigger?
     public let colorOverride: DKVideoColorOverride
+    public let superFrameMode: DKSuperFrameMode
     public let onFirstFrameRendered: (() -> Void)?
     public let onRenderDiagnostic: ((String) -> Void)?
+    public let telemetryBridge: DKMetalTelemetryBridge?
 
     public init(
         playerHandle: OpaquePointer?,
@@ -209,8 +211,10 @@ public struct DKMetalVideoView: NSViewRepresentable {
         subtitleStyleRevision: Int = 0,
         subtitleRedrawTrigger: MetalSubtitleRedrawTrigger? = nil,
         colorOverride: DKVideoColorOverride = .default,
+        superFrameMode: DKSuperFrameMode = .off,
         onFirstFrameRendered: (() -> Void)? = nil,
-        onRenderDiagnostic: ((String) -> Void)? = nil
+        onRenderDiagnostic: ((String) -> Void)? = nil,
+        telemetryBridge: DKMetalTelemetryBridge? = nil
     ) {
         self.playerHandle = playerHandle
         self.controlsOcclusionHeight = controlsOcclusionHeight
@@ -219,8 +223,10 @@ public struct DKMetalVideoView: NSViewRepresentable {
         self.subtitleStyleRevision = subtitleStyleRevision
         self.subtitleRedrawTrigger = subtitleRedrawTrigger
         self.colorOverride = colorOverride
+        self.superFrameMode = superFrameMode
         self.onFirstFrameRendered = onFirstFrameRendered
         self.onRenderDiagnostic = onRenderDiagnostic
+        self.telemetryBridge = telemetryBridge
     }
 
     public func makeNSView(context: Context) -> DKMetalLayerView {
@@ -229,7 +235,11 @@ public struct DKMetalVideoView: NSViewRepresentable {
         view.subtitleHDRPeakNits = subtitleHDRPeakNits
         view.antiOcclusionEnabled = antiOcclusionEnabled
         view.colorOverride = colorOverride
+        view.setSuperFrameMode(superFrameMode)
         let coordinator = context.coordinator
+        coordinator.superFrameMode = superFrameMode
+        let fps = view.window?.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60
+        coordinator.displayRefreshPeriod = 1.0 / Double(max(30, fps))
         coordinator.lastSubtitleStyleRevision = subtitleStyleRevision
         coordinator.lastSubtitleRedrawTriggerGen = subtitleRedrawTrigger?.generation ?? 0
         coordinator.onFirstFrameRendered = onFirstFrameRendered
@@ -238,6 +248,7 @@ public struct DKMetalVideoView: NSViewRepresentable {
         view.onDetachFromWindow = { [weak coordinator] in
             coordinator?.stopDisplayLink()
         }
+        telemetryBridge?.attach(coordinator: coordinator)
         context.coordinator.startDisplayLink(for: view, player: playerHandle)
         return view
     }
@@ -249,6 +260,12 @@ public struct DKMetalVideoView: NSViewRepresentable {
         if nsView.colorOverride != colorOverride {
             nsView.colorOverride = colorOverride
         }
+        if nsView.superFrameMode != superFrameMode {
+            nsView.setSuperFrameMode(superFrameMode)
+        }
+        context.coordinator.superFrameMode = superFrameMode
+        let fps = nsView.window?.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60
+        context.coordinator.displayRefreshPeriod = 1.0 / Double(max(30, fps))
         context.coordinator.onFirstFrameRendered = onFirstFrameRendered
         context.coordinator.onRenderDiagnostic = onRenderDiagnostic
         subtitleRedrawTrigger?.attach(to: nsView)
@@ -261,6 +278,7 @@ public struct DKMetalVideoView: NSViewRepresentable {
             context.coordinator.lastSubtitleRedrawTriggerGen = trigger.generation
             nsView.requestRedraw()
         }
+        telemetryBridge?.attach(coordinator: context.coordinator)
         if context.coordinator.player != playerHandle {
             context.coordinator.updatePlayer(playerHandle)
         }
@@ -299,6 +317,23 @@ public struct DKMetalVideoView: NSViewRepresentable {
         private var redrawObserver: NSObjectProtocol?
         var lastPts: Double = -1.0
         private var lastSeededPts: Double = -1.0
+        private var _superFrameMode: DKSuperFrameMode = .off
+        private var _displayRefreshPeriod: Double = 1.0 / 60.0
+        private var superFrameCadence = DKSuperFrameCadence()
+        var superFrameMode: DKSuperFrameMode {
+            get { playerLock.lock(); defer { playerLock.unlock() }; return _superFrameMode }
+            set {
+                playerLock.lock()
+                let changed = (_superFrameMode != newValue)
+                _superFrameMode = newValue
+                if changed { superFrameCadence.reset() }
+                playerLock.unlock()
+            }
+        }
+        var displayRefreshPeriod: Double {
+            get { playerLock.lock(); defer { playerLock.unlock() }; return _displayRefreshPeriod }
+            set { playerLock.lock(); _displayRefreshPeriod = max(1.0 / 240.0, min(1.0 / 24.0, newValue)); playerLock.unlock() }
+        }
         var lastBufferPtr: UnsafeMutableRawPointer?
         var lastSubSerial: UInt64 = UInt64.max
         private var lastPausedCheckTime: TimeInterval = 0
@@ -311,6 +346,11 @@ public struct DKMetalVideoView: NSViewRepresentable {
         private var renderFalseCount: Int = 0
         private var acqNilCount: Int = 0
         private var maxTickGapMs: Double = 0
+        private var presentedFrameEMAInterval: Double = 0
+        private var interpolatedFrameEMAInterval: Double = 0
+        private var lastInterpolatedUptime: TimeInterval = 0
+        private var lastAlpha: Float?
+        private var _telemetryReadbackEnabled: Bool = false
         private var _onFirstFrameRendered: (() -> Void)?
         private var _onRenderDiagnostic: ((String) -> Void)?
         private var lastViewportVideoW: Int = 0
@@ -337,6 +377,41 @@ public struct DKMetalVideoView: NSViewRepresentable {
                 v.requestRedraw()
             }
         }
+        /// Driven by `DKMetalTelemetryBridge.isTelemetryEnabled`; forwarded to the view so
+        /// `DKSceneLuminanceAnalyzer`'s HUD-readback blit stays off (zero cost) by default.
+        func setTelemetryReadbackEnabled(_ enabled: Bool) {
+            playerLock.lock()
+            _telemetryReadbackEnabled = enabled
+            let v = view
+            playerLock.unlock()
+            v?.telemetryReadbackEnabled = enabled
+        }
+
+        /// Zero-fabrication pull: lock-guarded struct reads of counters/state this
+        /// Coordinator and its view already captured at their real per-frame decision
+        /// points -- no GPU work, safe to call from a 2-4Hz SwiftUI poll.
+        public func telemetrySnapshot() -> DKRenderTelemetrySnapshot {
+            playerLock.lock()
+            let estSrcDur = superFrameCadence.estimatedSourceDuration
+            let presented = presentedFrameEMAInterval
+            let interpolated = interpolatedFrameEMAInterval
+            let alpha = lastAlpha
+            let sfMode = _superFrameMode
+            let ticks = ticksSinceRender
+            let maxGap = maxTickGapMs
+            let dedup = dedupSkipCount
+            let renFalse = renderFalseCount
+            let acqNil = acqNilCount
+            let v = view
+            let refreshHz = 1.0 / _displayRefreshPeriod
+            playerLock.unlock()
+            guard let v else { return .empty }
+            let decodedFPS = estSrcDur > 0 ? 1.0 / estSrcDur : 0
+            let presentedFPS = presented > 0 ? 1.0 / presented : 0
+            let interpolatedFPS = interpolated > 0 ? 1.0 / interpolated : 0
+            return .build(decodedSourceFPS: decodedFPS, presentedTotalFPS: presentedFPS, interpolatedFPS: interpolatedFPS, lastAlpha: alpha, superFrameRequestedMode: sfMode, ticksSinceRender: ticks, maxTickGapMs: maxGap, dedupSkipCount: dedup, renderFalseCount: renFalse, acqNilCount: acqNil, display: v.currentDisplayTelemetry(displayRefreshHz: refreshHz), components: v.currentRenderTelemetry())
+        }
+
         public var onRenderDiagnostic: ((String) -> Void)? {
             get {
                 playerLock.lock()
@@ -410,6 +485,7 @@ public struct DKMetalVideoView: NSViewRepresentable {
             _player = newPlayer
             lastPts = -1.0
             lastSeededPts = -1.0
+            superFrameCadence.reset()
             lastBufferPtr = nil
             lastSubSerial = UInt64.max
             lastViewportVideoW = 0
@@ -465,6 +541,7 @@ public struct DKMetalVideoView: NSViewRepresentable {
             _player = nil
             lastPts = -1.0
             lastSeededPts = -1.0
+            superFrameCadence.reset()
             lastBufferPtr = nil
             lastSubSerial = UInt64.max
             lastViewportVideoW = 0
@@ -575,9 +652,55 @@ public struct DKMetalVideoView: NSViewRepresentable {
                 _ = v.stepSubtitleLiftAnimation(dt: Float(1.0 / 60.0))
             }
 
-            // Deduplication: if PTS and pointer match the last displayed frame and the view
-            // has not resized and subtitle overlay has not changed, avoid redundant GPU load
+            let isSeeking = dk_player_is_seeking(p)
+            let isPaused = (state != DK_STATE_PLAYING)
+            let playbackRate = Double(dk_player_get_rate(p))
+
+            playerLock.lock()
+            let sfMode = _superFrameMode
+            let refreshPeriod = _displayRefreshPeriod
+            if isSeeking {
+                superFrameCadence.reset()
+            }
+            let observedNew = superFrameCadence.observeFrame(
+                pts: pts,
+                uptime: t0,
+                isSeeking: isSeeking,
+                isPaused: isPaused,
+                playbackRate: playbackRate,
+                displayRefreshPeriod: refreshPeriod,
+                mode: sfMode
+            )
+            let interpAlpha: Float? = (!observedNew && sfMode != .off)
+                ? superFrameCadence.interpolationAlpha(
+                    uptime: t0,
+                    isSeeking: isSeeking,
+                    isPaused: isPaused,
+                    playbackRate: playbackRate,
+                    displayRefreshPeriod: refreshPeriod,
+                    mode: sfMode
+                )
+                : nil
+            playerLock.unlock()
+            if isSeeking {
+                v.resetSuperFrameHistory()
+            }
+
             if bufPtr == prevBufferPtr && pts == prevPts && !subtitleChanged && !needsRedraw {
+                if let alpha = interpAlpha {
+                    if v.renderInterpolatedFrame(alpha: alpha) {
+                        let now = ProcessInfo.processInfo.systemUptime
+                        playerLock.lock()
+                        if _player == p {
+                            lastAlpha = alpha
+                            let dt = lastInterpolatedUptime > 0 ? now - lastInterpolatedUptime : 0
+                            if dt > 0 { interpolatedFrameEMAInterval = interpolatedFrameEMAInterval <= 0 ? dt : interpolatedFrameEMAInterval * 0.8 + dt * 0.2 }
+                            lastInterpolatedUptime = now
+                        }
+                        playerLock.unlock()
+                    }
+                    return
+                }
                 playerLock.lock()
                 if _player == p { dedupSkipCount += 1 }
                 playerLock.unlock()
@@ -595,7 +718,7 @@ public struct DKMetalVideoView: NSViewRepresentable {
                 v.advanceFrameSeed()
             }
 
-            if v.renderPixelBuffer(pixbuf, colorUniforms: colorUniforms) {
+            if v.renderPixelBuffer(pixbuf, colorUniforms: colorUniforms, isNewFrame: observedNew) {
                 let tRen = ProcessInfo.processInfo.systemUptime
                 var notifyCallback: (() -> Void)? = nil
                 var diagCallback: ((String) -> Void)? = nil
@@ -621,6 +744,10 @@ public struct DKMetalVideoView: NSViewRepresentable {
                         )
                     }
                     if pts != lastPts || lastPresentedFrameUptime == 0 {
+                        if gapMs > 0 {
+                            let dt = gapMs / 1000.0
+                            presentedFrameEMAInterval = presentedFrameEMAInterval <= 0 ? dt : presentedFrameEMAInterval * 0.8 + dt * 0.2
+                        }
                         lastPresentedFrameUptime = tRen
                         ticksSinceRender = 0
                         dedupSkipCount = 0

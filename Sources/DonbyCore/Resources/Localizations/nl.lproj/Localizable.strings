@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Bekeken series";
 "trakt.settings.title.051" = "Verder kijken";
 "trakt.settings.toast.004" = "Verbinding met Trakt verbroken";
+"trakt.settings.toast.042" = "Verbinding verbroken, maar intrekken op afstand is mislukt. Verwijder Donby handmatig op de pagina Verbonden apps van Trakt.";
+"trakt.settings.label.043" = "Trakt-autorisatie is verlopen. Log opnieuw in.";
+"trakt.settings.label.044" = "Verbonden apps beheren";
 "trakt.settings.toast.030" = "Activeringscode %@ gekopieerd";
 "trakt.sync.text.001" = "Loginproxy gaf geen geldige Client ID. Probeer het later opnieuw.";
 "trakt.sync.text.002" = "Vul eerst de Trakt Client ID en Client Secret in";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Afspeelbediening en buffering volgen de regels van de Jellyfin SyncPlay-server.";
 "watchparty.entry.find_match" = "Video koppelen";
 "watchparty.entry.waiting_host_media" = "Kies een video om gesynchroniseerd afspelen te starten";
+"player.sdrToHdr.title" = "SDR naar HDR";
+"player.sdrToHdr.off" = "Uit";
+"player.sdrToHdr.natural" = "Natuurlijk";
+"player.sdrToHdr.cinema" = "Bioscoop";
+"player.sdrToHdr.vivid" = "Levendig";
+"player.superFrame.title" = "Super Frame";
+"player.superFrame.off" = "Uit";
+"player.superFrame.low" = "Vloeiend";
+"player.superFrame.medium" = "Standaard";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "Niet beschikbaar voor huidige GPU of temperatuur";
+"player.enhancement.section" = "Beeldverbetering";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Gedetailleerde statistieken-HUD";
+"player.statsHud.title" = "Render-telemetrie";
+"player.statsHud.section.display" = "Beeldscherm & FPS";
+"player.statsHud.section.itm" = "SDR naar HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Decodering & pipeline";
+"player.statsHud.status.active" = "ACTIEF";
+"player.statsHud.status.bypassed" = "OMZEILD";
+"player.statsHud.status.off" = "UIT";

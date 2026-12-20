@@ -420,10 +420,211 @@ struct TraktSyncTests {
         #expect(profileAttempts == 2)
         #expect(store.load().accessToken == "proxy_tok_2")
 
-        // 3. Revoke via proxy and clear local tokens
-        await client.revokeAndDisconnect()
+        // 3. Revoke via proxy (legacy {"revoked":true} shape, no revoked_access) and clear local
+        // tokens. Since refreshToken and accessToken are both present and distinct, this falls
+        // back to a 2nd call to explicitly confirm the access token too.
+        let revokeResult = await client.revokeAndDisconnect()
         #expect(store.load().isAuthorized == false)
-        #expect(proxyPathsHit == ["/oauth/exchange", "/oauth/refresh", "/oauth/revoke"])
+        #expect(revokeResult.attempted == true)
+        #expect(revokeResult.remoteRevoked == true)
+        #expect(proxyPathsHit == ["/oauth/exchange", "/oauth/refresh", "/oauth/revoke", "/oauth/revoke"])
+    }
+
+    @Test("TraktClient revokeCredentials: new-proxy dual revoke, legacy-proxy fallback, and error reporting")
+    func revokeCredentialsScenarios() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("donby-trakt-revoke-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = TraktCredentialStore(backend: EncryptedFileVaultBackend(fileURL: dir.appendingPathComponent("trakt.vault")))
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [MockTraktURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        let proxyBase = URL(string: "https://trakt.donnny.top")!
+        let client = TraktClient(
+            session: session,
+            credentialStore: store,
+            baseURL: URL(string: "https://api.trakt.tv")!,
+            defaultProxyBaseURL: proxyBase,
+            snapshotFileURL: dir.appendingPathComponent("snapshot.json")
+        )
+
+        let credsBoth = TraktAuthCredentials(
+            authMode: .proxy,
+            proxyBaseURL: proxyBase.absoluteString,
+            clientId: "proxy-client-id",
+            accessToken: "access_1",
+            refreshToken: "refresh_1"
+        )
+
+        func requestBodyJSON(_ req: URLRequest) -> [String: Any]? {
+            var data = req.httpBody
+            if data == nil, let stream = req.httpBodyStream {
+                stream.open()
+                defer { stream.close() }
+                var buf = Data()
+                var chunk = [UInt8](repeating: 0, count: 1024)
+                while stream.hasBytesAvailable {
+                    let n = stream.read(&chunk, maxLength: chunk.count)
+                    if n <= 0 { break }
+                    buf.append(chunk, count: n)
+                }
+                data = buf
+            }
+            guard let data else { return nil }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+
+        // (a) New proxy confirms both token kinds in ONE call; refresh_token must be sent first.
+        var hints: [String?] = []
+        var primaryTokens: [String?] = []
+        MockTraktURLProtocol.handler = { req in
+            guard req.url?.path == "/oauth/revoke" else { return (404, "{}") }
+            let body = requestBodyJSON(req)
+            hints.append(body?["token_type_hint"] as? String)
+            primaryTokens.append(body?["token"] as? String)
+            return (200, #"{"revoked":true,"revoked_refresh":true,"revoked_access":true}"#)
+        }
+        let resultA = await client.revokeCredentials(credsBoth)
+        #expect(hints == ["refresh_token"])
+        #expect(primaryTokens == ["refresh_1"])
+        #expect(resultA.attempted == true)
+        #expect(resultA.remoteRevoked == true)
+        #expect(resultA.refreshTokenRevoked == true)
+        #expect(resultA.accessTokenRevoked == true)
+
+        // (b) Legacy proxy ({"revoked":true}, no revoked_access) falls back to a 2nd call, refresh
+        // token still first, to explicitly confirm the access token too.
+        hints.removeAll()
+        primaryTokens.removeAll()
+        MockTraktURLProtocol.handler = { req in
+            guard req.url?.path == "/oauth/revoke" else { return (404, "{}") }
+            let body = requestBodyJSON(req)
+            hints.append(body?["token_type_hint"] as? String)
+            primaryTokens.append(body?["token"] as? String)
+            return (200, #"{"revoked":true}"#)
+        }
+        let resultB = await client.revokeCredentials(credsBoth)
+        #expect(hints == ["refresh_token", "access_token"])
+        #expect(primaryTokens == ["refresh_1", "access_1"])
+        #expect(resultB.remoteRevoked == true)
+        #expect(resultB.refreshTokenRevoked == true)
+        #expect(resultB.accessTokenRevoked == true)
+
+        // (c) Upstream failure is reported, never swallowed; revokeAndDisconnect still clears
+        // local tokens so the user is never trapped in a "stuck connected" local state.
+        MockTraktURLProtocol.handler = { req in
+            guard req.url?.path == "/oauth/revoke" else { return (404, "{}") }
+            return (502, #"{"error":"upstream_unavailable"}"#)
+        }
+        _ = store.save(credsBoth)
+        let disconnectResult = await client.revokeAndDisconnect()
+        #expect(disconnectResult.attempted == true)
+        #expect(disconnectResult.remoteRevoked == false)
+        #expect(disconnectResult.errorDescription != nil)
+        #expect(store.load().isAuthorized == false)
+
+        MockTraktURLProtocol.handler = nil
+    }
+
+    @Test("TraktClient refreshAccessTokenIfNeeded stampede guard skips a duplicate refresh after a concurrent success")
+    func refreshStampedeGuard() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("donby-trakt-stampede-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = TraktCredentialStore(backend: EncryptedFileVaultBackend(fileURL: dir.appendingPathComponent("trakt.vault")))
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [MockTraktURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        let client = TraktClient(
+            session: session,
+            credentialStore: store,
+            baseURL: URL(string: "https://api.trakt.tv")!,
+            defaultProxyBaseURL: URL(string: "https://trakt.donnny.top")!,
+            snapshotFileURL: dir.appendingPathComponent("snapshot.json")
+        )
+
+        let staleAccessToken = "stale_access"
+        _ = store.save(TraktAuthCredentials(
+            authMode: .proxy,
+            proxyBaseURL: "https://trakt.donnny.top",
+            clientId: "client-id",
+            accessToken: staleAccessToken,
+            refreshToken: "refresh_1",
+            tokenCreatedAt: Date().addingTimeInterval(-86_000),
+            expiresIn: 86_400
+        ))
+
+        var refreshCalls = 0
+        MockTraktURLProtocol.handler = { req in
+            guard req.url?.path == "/oauth/refresh" else { return (404, "{}") }
+            refreshCalls += 1
+            return (200, """
+            {"access_token":"fresh_access","token_type":"bearer","expires_in":86400,"refresh_token":"fresh_refresh","scope":"public","created_at":\(Int(Date().timeIntervalSince1970))}
+            """)
+        }
+        defer { MockTraktURLProtocol.handler = nil }
+
+        let refreshed = try await client.refreshAccessTokenIfNeeded(force: true)
+        #expect(refreshed.accessToken == "fresh_access")
+        #expect(refreshCalls == 1)
+
+        // A second (logically concurrent) caller whose 401 was triggered by the now-stale access
+        // token must not refresh again -- the store already holds a different, non-expired token.
+        let guarded = try await client.refreshAccessTokenIfNeeded(force: true, failedAccessToken: staleAccessToken)
+        #expect(guarded.accessToken == "fresh_access")
+        #expect(refreshCalls == 1, "stampede guard must prevent a second refresh network call")
+    }
+
+    @Test("TraktTokenResponse decodes with omitted created_at, token_type, and refresh_token")
+    func tokenResponseLenientDecoding() throws {
+        let json = """
+        {"access_token":"only_access"}
+        """
+        let decoded = try JSONDecoder().decode(TraktTokenResponse.self, from: Data(json.utf8))
+        #expect(decoded.accessToken == "only_access")
+        #expect(decoded.tokenType == "Bearer")
+        #expect(decoded.refreshToken == "")
+        #expect(decoded.createdAt > 0)
+        #expect(decoded.scope == nil)
+        #expect(decoded.clientId == nil)
+    }
+
+    @Test("TraktCredentialStore.loadResult distinguishes loaded, empty, and failure")
+    func credentialStoreLoadResult() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("donby-trakt-loadresult-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vaultURL = dir.appendingPathComponent("trakt.vault")
+
+        let emptyStore = TraktCredentialStore(backend: EncryptedFileVaultBackend(fileURL: vaultURL, machineSalt: "loadresult-host"))
+        guard case .empty = emptyStore.loadResult() else {
+            Issue.record("Expected .empty for a never-written vault")
+            return
+        }
+
+        let saved = TraktAuthCredentials(clientId: "cid", accessToken: "tok", refreshToken: "ref")
+        #expect(emptyStore.save(saved))
+        guard case .loaded(let creds) = emptyStore.loadResult() else {
+            Issue.record("Expected .loaded after save")
+            return
+        }
+        #expect(creds.accessToken == "tok")
+
+        // Corrupt the file on disk. The SAME store instance still has `saved` cached in memory,
+        // so its backward-compatible load() must keep returning the cached value, never an empty one.
+        try "not valid json".data(using: .utf8)!.write(to: vaultURL)
+        #expect(emptyStore.load().accessToken == "tok")
+
+        // A brand-new, cache-less store instance hitting the same corrupted file sees the raw
+        // .failure outcome via loadResult(), and its load() falls back to an empty struct (there
+        // is no prior in-memory value to protect).
+        let freshStore = TraktCredentialStore(backend: EncryptedFileVaultBackend(fileURL: vaultURL, machineSalt: "loadresult-host"))
+        guard case .failure = freshStore.loadResult() else {
+            Issue.record("Expected .failure for a corrupted vault file on a cache-less store")
+            return
+        }
+        #expect(freshStore.load().accessToken.isEmpty)
     }
 }
 

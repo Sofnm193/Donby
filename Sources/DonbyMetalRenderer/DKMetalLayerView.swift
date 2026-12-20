@@ -85,9 +85,128 @@ public final class DKMetalLayerView: NSView {
     private var _controlsOcclusionHeightPoints: CGFloat = 0.0
     private var _antiOcclusionEnabled: Bool = false
     private var _colorOverride: DKVideoColorOverride = .default
+    private var _superFrameMode: DKSuperFrameMode = .off
+    private var _pendingSuperFrameReset: Bool = false
+    private var _pendingSuperFrameTeardown: Bool = false
     private var _frameSeed: UInt32 = 0
+    internal var sceneLuminanceAnalyzer: DKSceneLuminanceAnalyzer?
+    internal var superFrameEngine: DKSuperFrameEngine?
     private var cachedViewPointSize: CGSize = .zero
     private var subtitleLiftDirty: Bool = false
+
+    // MARK: - Render telemetry (DKRenderTelemetrySnapshot)
+    //
+    // Recorded only at the renderer's real per-frame decision points (renderLocked /
+    // renderBiPlanar / renderInterpolatedFrame / renderBGRA) -- never recomputed or
+    // guessed from config at read time. sizeLock-guarded, same lock already used for
+    // every other cross-thread field on this view.
+    private var _telemetryReadbackEnabled: Bool = false
+    private var _lastITMActive: Bool = false
+    private var _lastITMBypassReason: DKITMBypassReason? = .disabledByUser
+    private var _itmExecutedFrames: UInt64 = 0
+    private var _lastSceneLuminance: DKSceneLuminanceTelemetry = .notApplicable
+    private var _lastSuperFrameBypassReason: DKSuperFrameBypassReason? = .off
+    private var _superFrameActuallyActive: Bool = false
+    private var _lastHistoryTextureBytes: Int = 0
+    private var _lastRenderPath: String = "idle"
+    private var _lastFlowDispatchCount: UInt64 = 0
+    private var _lastSynthFrameCount: UInt64 = 0
+    private var _lastSourceFrameCount: UInt64 = 0
+    private var _lastSceneCutCount: UInt64 = 0
+    private var _lastHasValidPair: Bool = false
+
+    /// Set by `Coordinator.setTelemetryReadbackEnabled(_:)` (itself driven by
+    /// `DKMetalTelemetryBridge.isTelemetryEnabled`). When false, the renderer never asks
+    /// `DKSceneLuminanceAnalyzer` to do the HUD-readback blit -- zero added GPU/CPU cost.
+    var telemetryReadbackEnabled: Bool {
+        get { sizeLock.lock(); defer { sizeLock.unlock() }; return _telemetryReadbackEnabled }
+        set { sizeLock.lock(); _telemetryReadbackEnabled = newValue; sizeLock.unlock() }
+    }
+
+    func recordITMTelemetry(active: Bool, bypassReason: DKITMBypassReason?) {
+        sizeLock.lock()
+        _lastITMActive = active
+        _lastITMBypassReason = bypassReason
+        if active { _itmExecutedFrames &+= 1 }
+        sizeLock.unlock()
+    }
+
+    func recordSceneLuminanceTelemetry(_ value: DKSceneLuminanceTelemetry) {
+        sizeLock.lock()
+        _lastSceneLuminance = value
+        sizeLock.unlock()
+    }
+
+    func recordSuperFrameBypassReason(_ reason: DKSuperFrameBypassReason?) {
+        sizeLock.lock()
+        _lastSuperFrameBypassReason = reason
+        _superFrameActuallyActive = (reason == nil)
+        sizeLock.unlock()
+    }
+
+    func recordHistoryTextureBytes(_ bytes: Int) {
+        sizeLock.lock()
+        _lastHistoryTextureBytes = bytes
+        sizeLock.unlock()
+    }
+
+    func recordRenderPath(_ path: String) {
+        sizeLock.lock()
+        _lastRenderPath = path
+        sizeLock.unlock()
+    }
+
+    /// Snapshot of `DKSuperFrameEngine`'s own lifetime counters, taken only from within
+    /// `renderLocked`/`renderInterpolatedFrame` (both already serialized by `renderLock`)
+    /// -- never read from `superFrameEngine` directly off the render thread.
+    func recordSuperFrameCounters(flowDispatchCount: UInt64, synthFrameCount: UInt64, sourceFrameCount: UInt64, sceneCutCount: UInt64, hasValidPair: Bool) {
+        sizeLock.lock()
+        _lastFlowDispatchCount = flowDispatchCount
+        _lastSynthFrameCount = synthFrameCount
+        _lastSourceFrameCount = sourceFrameCount
+        _lastSceneCutCount = sceneCutCount
+        _lastHasValidPair = hasValidPair
+        sizeLock.unlock()
+    }
+
+    struct RenderTelemetryComponents {
+        var itmActive: Bool
+        var itmBypassReason: DKITMBypassReason?
+        var itmExecutedFrames: UInt64
+        var sceneLuminance: DKSceneLuminanceTelemetry
+        var superFrameBypassReason: DKSuperFrameBypassReason?
+        var superFrameActuallyActive: Bool
+        var historyTextureBytes: Int
+        var renderPath: String
+        var flowDispatchCount: UInt64
+        var synthFrameCount: UInt64
+        var sourceFrameCount: UInt64
+        var sceneCutCount: UInt64
+        var hasValidPair: Bool
+    }
+
+    func currentRenderTelemetry() -> RenderTelemetryComponents {
+        sizeLock.lock()
+        defer { sizeLock.unlock() }
+        return RenderTelemetryComponents(
+            itmActive: _lastITMActive,
+            itmBypassReason: _lastITMBypassReason,
+            itmExecutedFrames: _itmExecutedFrames,
+            sceneLuminance: _lastSceneLuminance,
+            superFrameBypassReason: _lastSuperFrameBypassReason,
+            superFrameActuallyActive: _superFrameActuallyActive,
+            historyTextureBytes: _lastHistoryTextureBytes,
+            renderPath: _lastRenderPath,
+            flowDispatchCount: _lastFlowDispatchCount,
+            synthFrameCount: _lastSynthFrameCount,
+            sourceFrameCount: _lastSourceFrameCount,
+            sceneCutCount: _lastSceneCutCount,
+            hasValidPair: _lastHasValidPair
+        )
+    }
+
+    // DisplayTelemetry / currentDisplayTelemetry(_:) live in DKRenderTelemetrySnapshot.swift
+    // (as an extension on this type) to stay within this file's line budget.
 
     var currentDrawableSize: CGSize {
         sizeLock.lock()
@@ -234,6 +353,49 @@ public final class DKMetalLayerView: NSView {
 
     public func setColorOverride(_ override: DKVideoColorOverride) {
         self.colorOverride = override
+    }
+
+    public var superFrameMode: DKSuperFrameMode {
+        get {
+            sizeLock.lock()
+            defer { sizeLock.unlock() }
+            return _superFrameMode
+        }
+        set {
+            sizeLock.lock()
+            let changed = (_superFrameMode != newValue)
+            _superFrameMode = newValue
+            if changed {
+                if newValue == .off {
+                    _pendingSuperFrameTeardown = true
+                } else {
+                    _pendingSuperFrameReset = true
+                }
+                _redrawRequestGeneration &+= 1
+            }
+            sizeLock.unlock()
+        }
+    }
+
+    public func setSuperFrameMode(_ mode: DKSuperFrameMode) {
+        self.superFrameMode = mode
+    }
+
+    public func resetSuperFrameHistory() {
+        sizeLock.lock()
+        _pendingSuperFrameReset = true
+        sizeLock.unlock()
+    }
+
+    internal func consumeSuperFrameControlFlags() -> (mode: DKSuperFrameMode, reset: Bool, teardown: Bool) {
+        sizeLock.lock()
+        let mode = _superFrameMode
+        let reset = _pendingSuperFrameReset
+        let teardown = _pendingSuperFrameTeardown
+        _pendingSuperFrameReset = false
+        _pendingSuperFrameTeardown = false
+        sizeLock.unlock()
+        return (mode, reset, teardown)
     }
 
     func advanceFrameSeed() {
@@ -608,6 +770,10 @@ public final class DKMetalLayerView: NSView {
             self.subtitleTexture = nil
             self.subtitleTextureWriteIdx = 0
             self.hasActiveSubtitle = false
+            self.sceneLuminanceAnalyzer?.teardown()
+            self.sceneLuminanceAnalyzer = nil
+            self.superFrameEngine?.teardown()
+            self.superFrameEngine = nil
         }
 
         if let pipelines = config.pipelines {

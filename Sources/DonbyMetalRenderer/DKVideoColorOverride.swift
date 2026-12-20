@@ -36,11 +36,26 @@ public struct DKVideoColorOverride: Sendable, Equatable {
         case high = 2
     }
 
+    /// SDR-to-HDR preset labels, a zero-cost 1:1 relabeling of `DynamicRangeBoost`.
+    /// Never an independent source of truth -- always bridged from `dynamicRangeBoost`.
+    public enum SDRToHDRPreset: UInt32, Sendable, Equatable, CaseIterable {
+        case off = 0
+        case natural = 1
+        case cinema = 2
+        case vivid = 3
+    }
+
     public var dynamicRange: DynamicRangeTarget
     public var dynamicRangeBoost: DynamicRangeBoost
     public var colorMode: ColorMode
     public var textureMode: TextureMode
     public var textureStrength: TextureStrength
+
+    /// Bridged 1:1 view of `dynamicRangeBoost` as an `SDRToHDRPreset`.
+    public var sdrToHDRPreset: SDRToHDRPreset {
+        get { SDRToHDRPreset(rawValue: dynamicRangeBoost.rawValue) ?? .off }
+        set { dynamicRangeBoost = DynamicRangeBoost(rawValue: newValue.rawValue) ?? .off }
+    }
 
     public static let `default` = DKVideoColorOverride()
 
@@ -56,6 +71,35 @@ public struct DKVideoColorOverride: Sendable, Equatable {
         self.colorMode = colorMode
         self.textureMode = textureMode
         self.textureStrength = textureStrength
+    }
+}
+
+/// Pure MetalRenderer-side Super Frame (frame interpolation) quality tier.
+/// Never crosses the kernel ABI boundary and is NOT part of `DKToneMapConstants`.
+public enum DKSuperFrameMode: UInt32, Sendable, Equatable, CaseIterable {
+    case off = 0
+    case smooth = 1
+    case auto = 2
+    case ultra = 3
+}
+
+/// 16-byte scene-luminance EMA state layout at `[[buffer(2)]]`.
+/// The offscreen Snapshot path still binds a fresh neutral instance per call (no EMA).
+/// `DKMetalLayerView+Rendering.swift`'s bi-planar path binds the real, live-updated buffer
+/// produced by `DKSceneLuminanceAnalyzer.encode()` (one-frame-latency EMA of key/peak
+/// luminance); other render paths (interpolated, BGRA) bind a neutral instance since they
+/// have no luma source to analyze.
+public struct DKSceneLuminanceStats: Sendable, Equatable {
+    public var emaKey: Float = 0.18
+    public var emaPeak: Float = 1.0
+    public var prevKey: Float = 0.18
+    public var flags: UInt32 = 0
+
+    public init(emaKey: Float = 0.18, emaPeak: Float = 1.0, prevKey: Float = 0.18, flags: UInt32 = 0) {
+        self.emaKey = emaKey
+        self.emaPeak = emaPeak
+        self.prevKey = prevKey
+        self.flags = flags
     }
 }
 
@@ -77,8 +121,8 @@ struct DKToneMapConstants {
     var frameSeed: UInt32
 
     var viewportSize: SIMD2<Float>
-    var pad0: UInt32 = 0
-    var pad1: UInt32 = 0
+    var chromaKnee: Float = 0.35
+    var skinProtection: Float = 0.60
 
     init(
         uniforms: DKGpuColorUniforms,
@@ -104,6 +148,29 @@ struct DKToneMapConstants {
         let mLum = min(max(Self.nitsToPQ(dstPeak) / w, 0.05), 1.0)
         let k = max(1.5 * mLum - 0.5, 0.10)
 
+        // Strict double-boost guard: an already-HDR/DoVi source must never also receive
+        // the SDR-to-HDR boost intended for genuinely SDR sources.
+        let sourceAlreadyHDR = (uniforms.transfer_fn != 0 || uniforms.use_dovi_chain != 0)
+        var effectiveBoost = colorOverride.dynamicRangeBoost
+        if sourceAlreadyHDR && colorOverride.dynamicRange == .sdr {
+            effectiveBoost = .off
+        }
+
+        switch colorOverride.sdrToHDRPreset {
+        case .natural:
+            self.chromaKnee = 0.35
+            self.skinProtection = 0.65
+        case .cinema:
+            self.chromaKnee = 0.42
+            self.skinProtection = 0.70
+        case .vivid:
+            self.chromaKnee = 0.28
+            self.skinProtection = 0.55
+        case .off:
+            self.chromaKnee = 0.35
+            self.skinProtection = 0.60
+        }
+
         self.wSrc = w
         self.maxLum = mLum
         self.ks = k
@@ -111,7 +178,7 @@ struct DKToneMapConstants {
         self.srcPeakNits = srcPeak
         self.physicalHeadroom = physHeadroom
         self.dynamicRange = colorOverride.dynamicRange.rawValue
-        self.dynamicRangeBoost = colorOverride.dynamicRangeBoost.rawValue
+        self.dynamicRangeBoost = effectiveBoost.rawValue
         self.colorMode = colorOverride.colorMode.rawValue
         self.textureMode = colorOverride.textureMode.rawValue
         self.textureStrength = colorOverride.textureStrength.rawValue

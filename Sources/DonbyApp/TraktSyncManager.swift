@@ -40,6 +40,8 @@ public final class TraktSyncManager: ObservableObject {
     @Published public private(set) var lastSyncDate: Date?
     @Published public private(set) var lastSyncError: String?
     @Published public private(set) var snapshot: TraktSyncSnapshot?
+    @Published public private(set) var needsReauthentication: Bool = false
+    @Published public private(set) var lastDisconnectWarning: String? = nil
 
     @Published public var scrobbleEnabled: Bool {
         didSet { UserDefaults.standard.set(scrobbleEnabled, forKey: Self.scrobbleEnabledKey) }
@@ -85,13 +87,31 @@ public final class TraktSyncManager: ObservableObject {
     // MARK: - Vault & Credentials
 
     public func reloadFromVault() {
-        let creds = credentialStore.load()
-        hasAppCredentials = creds.hasAppCredentials
-        authMode = creds.authMode
-        isConnected = creds.isAuthorized
-        username = creds.username
-        displayName = creds.displayName
-        isVIP = creds.isVIP
+        switch credentialStore.loadResult() {
+        case .loaded(let creds):
+            hasAppCredentials = creds.hasAppCredentials
+            authMode = creds.authMode
+            isConnected = creds.isAuthorized
+            username = creds.username
+            displayName = creds.displayName
+            isVIP = creds.isVIP
+        case .empty:
+            hasAppCredentials = false
+            authMode = .proxy
+            isConnected = false
+            username = nil
+            displayName = nil
+            isVIP = false
+        case .failure(let reason):
+            DonbyLogger.shared.log("Trakt 凭证读取瞬时失败，保留当前连接状态 (\(reason))", level: .warning, subsystem: "Trakt")
+            // Never clobber an already-connected state with a transient read/decode error.
+            if !isConnected {
+                hasAppCredentials = false
+                username = nil
+                displayName = nil
+                isVIP = false
+            }
+        }
     }
 
     public func loadEditableAppCredentials() -> (clientId: String, clientSecret: String) {
@@ -104,7 +124,8 @@ public final class TraktSyncManager: ObservableObject {
 
     @discardableResult
     public func saveAppCredentials(clientId: String, clientSecret: String) -> Bool {
-        var creds = credentialStore.load()
+        let previousCreds = credentialStore.load()
+        var creds = previousCreds
         let trimmedId = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedSecret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
         let appChanged = (creds.authMode != .custom || creds.clientId != trimmedId || creds.clientSecret != trimmedSecret)
@@ -114,6 +135,13 @@ public final class TraktSyncManager: ObservableObject {
         if appChanged && creds.isAuthorized {
             // Credentials changed; clear stale tokens bound to the previous Trakt app.
             creds = creds.clearedTokens()
+        }
+        if appChanged && (!previousCreds.accessToken.isEmpty || !previousCreds.refreshToken.isEmpty) {
+            // App identity changed while a grant existed under the old app -> revoke it so it
+            // doesn't linger as an orphaned Trakt "Connected App" slot.
+            Task { [client] in
+                _ = await client.revokeCredentials(previousCreds)
+            }
         }
         let ok = credentialStore.save(creds)
         reloadFromVault()
@@ -133,6 +161,17 @@ public final class TraktSyncManager: ObservableObject {
         proxyAuthTask = Task { [weak self] in
             guard let self else { return }
             do {
+                // Revoke-before-reconnect: free any existing Trakt-side grant before minting a
+                // new one via browser OAuth, otherwise every re-login leaks another "Connected
+                // App" slot (2-app free-tier cap).
+                let existingForProxy = self.credentialStore.load()
+                if !existingForProxy.accessToken.isEmpty || !existingForProxy.refreshToken.isEmpty {
+                    _ = await self.client.revokeCredentials(existingForProxy)
+                    self.credentialStore.clearTokensKeepingAppCredentials()
+                    self.reloadFromVault()
+                }
+                self.needsReauthentication = false
+                self.lastDisconnectWarning = nil
                 let authResult = try await self.browserAuthCoordinator.startAuthorization(proxyBaseURL: resolvedBase)
                 guard !Task.isCancelled else { return }
 
@@ -173,6 +212,8 @@ public final class TraktSyncManager: ObservableObject {
                 self.reloadFromVault()
                 self.proxyAuthPhase = .idle
                 self.lastSyncError = nil
+                self.needsReauthentication = false
+                self.lastDisconnectWarning = nil
                 DonbyLogger.shared.log(
                     "Trakt 一键登录成功: \(self.username ?? "unknown")",
                     level: .info,
@@ -220,6 +261,17 @@ public final class TraktSyncManager: ObservableObject {
         devicePollTask = Task { [weak self] in
             guard let self else { return }
             do {
+                // Revoke-before-reconnect: free any existing Trakt-side grant before minting a
+                // new one via Device OAuth, otherwise every re-auth leaks another "Connected App"
+                // slot (2-app free-tier cap).
+                let existingForDevice = self.credentialStore.load()
+                if !existingForDevice.accessToken.isEmpty || !existingForDevice.refreshToken.isEmpty {
+                    _ = await self.client.revokeCredentials(existingForDevice)
+                    self.credentialStore.clearTokensKeepingAppCredentials()
+                    self.reloadFromVault()
+                }
+                self.needsReauthentication = false
+                self.lastDisconnectWarning = nil
                 let codeResp = try await self.client.requestDeviceCode(clientId: trimmedId)
                 let expiresAt = Date().addingTimeInterval(TimeInterval(max(60, codeResp.expiresIn)))
                 self.deviceAuthPhase = .awaitingActivation(
@@ -266,6 +318,8 @@ public final class TraktSyncManager: ObservableObject {
                         self.reloadFromVault()
                         self.deviceAuthPhase = .idle
                         self.lastSyncError = nil
+                        self.needsReauthentication = false
+                        self.lastDisconnectWarning = nil
                         DonbyLogger.shared.log(
                             "Trakt 账号登录成功: \(self.username ?? "unknown")",
                             level: .info,
@@ -307,15 +361,19 @@ public final class TraktSyncManager: ObservableObject {
         deviceAuthPhase = .idle
     }
 
-    public func disconnect() async {
+    @discardableResult
+    public func disconnect() async -> TraktRevokeResult {
         cancelProxyAuthorization()
         cancelDeviceAuthorization()
-        await client.revokeAndDisconnect()
+        let result = await client.revokeAndDisconnect()
         snapshot = nil
         lastSyncDate = nil
         lastSyncError = nil
         lastPullUptime = 0
+        needsReauthentication = false
+        lastDisconnectWarning = (result.attempted && !result.remoteRevoked) ? result.errorDescription : nil
         reloadFromVault()
+        return result
     }
 
     // MARK: - Series Metadata Cache for Episodes
@@ -449,12 +507,14 @@ public final class TraktSyncManager: ObservableObject {
             guard let self else { return }
             do {
                 let resp = try await self.client.scrobble(action: action, target: target, progressPercent: progress)
+                self.needsReauthentication = false
                 DonbyLogger.shared.log(
                     "Trakt scrobble \(resp.action) 成功: \(target.displayTitle) (\(String(format: "%.1f", resp.progress))%)",
                     level: .info,
                     subsystem: "Trakt"
                 )
             } catch TraktClientError.unauthorized {
+                self.needsReauthentication = true
                 self.lastSyncError = TraktClientError.unauthorized.localizedDescription
                 DonbyLogger.shared.log("Trakt scrobble 鉴权失败，需要重新登录", level: .warning, subsystem: "Trakt")
             } catch {
@@ -534,12 +594,18 @@ public final class TraktSyncManager: ObservableObject {
             snapshot = fresh
             lastSyncDate = fresh.syncedAt
             lastPullUptime = ProcessInfo.processInfo.systemUptime
+            needsReauthentication = false
             DonbyLogger.shared.log(
                 "Trakt 同步完成: 电影 \(fresh.watchedMovieCount) 部, 剧集 \(fresh.watchedEpisodeCount) 集, 断点 \(fresh.playbackProgressCount) 条",
                 level: .info,
                 subsystem: "Trakt"
             )
             return true
+        } catch TraktClientError.unauthorized {
+            needsReauthentication = true
+            lastSyncError = TraktClientError.unauthorized.localizedDescription
+            DonbyLogger.shared.log("Trakt 拉取同步鉴权失败，需要重新登录", level: .warning, subsystem: "Trakt")
+            return false
         } catch {
             lastSyncError = error.localizedDescription
             DonbyLogger.shared.log("Trakt 拉取同步失败: \(error.localizedDescription)", level: .warning, subsystem: "Trakt")

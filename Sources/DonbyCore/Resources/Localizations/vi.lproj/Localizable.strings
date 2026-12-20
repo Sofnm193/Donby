@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Phim bộ đã xem";
 "trakt.settings.title.051" = "Xem tiếp";
 "trakt.settings.toast.004" = "Đã ngắt kết nối Trakt";
+"trakt.settings.toast.042" = "Da ngat ket noi, nhung thu hoi tu xa that bai. Vui long go Donby thu cong tai trang Ung dung da ket noi cua Trakt.";
+"trakt.settings.label.043" = "Uy quyen Trakt da het han. Vui long dang nhap lai.";
+"trakt.settings.label.044" = "Quan ly ung dung da ket noi";
 "trakt.settings.toast.030" = "Đã sao chép mã kích hoạt %@";
 "trakt.sync.text.001" = "Proxy đăng nhập không trả về Client ID hợp lệ, vui lòng thử lại sau";
 "trakt.sync.text.002" = "Vui lòng nhập Client ID và Client Secret của Trakt trước";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Điều khiển phát và bộ đệm tuân theo quy tắc máy chủ Jellyfin SyncPlay.";
 "watchparty.entry.find_match" = "Ghép video";
 "watchparty.entry.waiting_host_media" = "Chọn một video để bắt đầu phát đồng bộ";
+"player.sdrToHdr.title" = "SDR sang HDR";
+"player.sdrToHdr.off" = "Tắt";
+"player.sdrToHdr.natural" = "Tự nhiên";
+"player.sdrToHdr.cinema" = "Điện ảnh";
+"player.sdrToHdr.vivid" = "Sống động";
+"player.superFrame.title" = "Siêu khung hình";
+"player.superFrame.off" = "Tắt";
+"player.superFrame.low" = "Mượt";
+"player.superFrame.medium" = "Tiêu chuẩn";
+"player.superFrame.high" = "Tối đa";
+"player.superFrame.unavailable" = "Không khả dụng với GPU hoặc trạng thái nhiệt hiện tại";
+"player.enhancement.section" = "Tăng cường hình ảnh";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "HUD thống kê chi tiết";
+"player.statsHud.title" = "Đo từ xa kết xuất";
+"player.statsHud.section.display" = "Màn hình & FPS";
+"player.statsHud.section.itm" = "SDR sang HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Giải mã & quy trình";
+"player.statsHud.status.active" = "HOẠT ĐỘNG";
+"player.statsHud.status.bypassed" = "BỊ BỎ QUA";
+"player.statsHud.status.off" = "TẮT";

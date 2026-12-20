@@ -22,28 +22,54 @@ public final class TraktCredentialStore: @unchecked Sendable {
         }
     }
 
-    public func load() -> TraktAuthCredentials {
+    /// Fine-grained load outcome that lets callers distinguish "truly logged out" (.empty)
+    /// from "transient read/decode failure" (.failure) so a decode hiccup never masquerades
+    /// as a disconnect and triggers a spurious re-auth (which would mint an extra Trakt
+    /// "Connected App" slot on re-login).
+    public enum TraktCredentialLoadResult: Equatable, Sendable {
+        case loaded(TraktAuthCredentials)
+        case empty
+        case failure(String)
+    }
+
+    public func loadResult() -> TraktCredentialLoadResult {
         lock.lock()
         defer { lock.unlock() }
 
         if let cached {
-            return cached
+            return .loaded(cached)
         }
         switch backend.readVaultData() {
         case .found(let data):
             if let decoded = try? JSONDecoder().decode(TraktAuthCredentials.self, from: data) {
                 cached = decoded
-                return decoded
+                return .loaded(decoded)
             }
-            DonbyLogger.shared.log("Trakt 凭证保险库解码失败，保留原文件并返回空配置", level: .warning, subsystem: "Trakt")
-            return TraktAuthCredentials()
+            DonbyLogger.shared.log("Trakt 凭证保险库解码失败，保留原文件，本次读取视为瞬时失败", level: .warning, subsystem: "Trakt")
+            return .failure("decode_failed")
         case .notFound:
             let empty = TraktAuthCredentials()
             cached = empty
-            return empty
+            return .empty
         case .failure(let status):
             DonbyLogger.shared.log("读取 Trakt 凭证保险库失败 (OSStatus=\(status))", level: .warning, subsystem: "Trakt")
+            return .failure("read_failed_\(status)")
+        }
+    }
+
+    /// Backward-compatible accessor. On a transient failure this returns the last known-good
+    /// in-memory `cached` value rather than a fresh empty credentials struct, so it never
+    /// clobbers a valid connected state with an empty one.
+    public func load() -> TraktAuthCredentials {
+        switch loadResult() {
+        case .loaded(let creds):
+            return creds
+        case .empty:
             return TraktAuthCredentials()
+        case .failure:
+            lock.lock()
+            defer { lock.unlock() }
+            return cached ?? TraktAuthCredentials()
         }
     }
 

@@ -143,6 +143,26 @@ public struct PlayerView: View {
         showControls || isOpeningMedia || openingErrorMessage != nil
     }
 
+    /// Gates Super Frame on both runtime capability (thermal/low-power) and hardware/device
+    /// support. Consumed by `PlayerDecoderCircleMenu` (via `PlayerView+HUD.swift`'s call site)
+    /// to disable the D-menu submenu, and by `PlayerColorPipelineState.sanitized(...)` callers
+    /// to force `superFrameMode` back to `.off` when unsupported.
+    var superFrameCapable: Bool {
+        PerfBudgetGate.allowsSuperFrame() && DKSuperFrameCapability.isDefaultDeviceSupported()
+    }
+
+    /// Maps the session-scoped `PlayerSuperFrameMode` tier to the MetalRenderer-side
+    /// `DKSuperFrameMode` enum. Threaded into `DKMetalVideoView` below via its
+    /// `superFrameMode:` parameter.
+    var metalSuperFrameMode: DKSuperFrameMode {
+        switch colorPipelineState.superFrameMode {
+        case .off: return .off
+        case .low: return .smooth
+        case .medium: return .auto
+        case .high: return .ultra
+        }
+    }
+
     var shouldPreventDisplaySleep: Bool {
         PlaybackSleepInhibitor.shouldInhibitDisplaySleep(
             isPlaying: isPlaying,
@@ -209,6 +229,7 @@ public struct PlayerView: View {
                 subtitleHDRPeakNits: Float(appState.subtitleStyle.hdrPeakNits.rawValue),
                 antiOcclusionEnabled: appState.subtitleStyle.antiOcclusionEnabled,
                 colorOverride: metalColorOverride,
+                superFrameMode: metalSuperFrameMode,
                 onFirstFrameRendered: {
                     if !hasRenderedFirstFrame {
                         withAnimation(.easeOut(duration: 0.16)) {
@@ -218,7 +239,8 @@ public struct PlayerView: View {
                 },
                 onRenderDiagnostic: { msg in
                     DonbyLogger.shared.log(msg, level: .info, subsystem: "Render")
-                }
+                },
+                telemetryBridge: telemetryBox.metalTelemetryBridge
             )
                 .ignoresSafeArea()
                 .onTapGesture(count: 2) {
@@ -268,6 +290,10 @@ public struct PlayerView: View {
                         (autoHideBox.liveCurrentTime, autoHideBox.lastObservedPosUptime > 0 ? autoHideBox.lastObservedPosUptime : ProcessInfo.processInfo.systemUptime)
                     }
                 )
+            }
+
+            if appState.showDetailedStatsHUD {
+                PlayerDetailedStatsHUDOverlayView(appState: appState, telemetryBox: telemetryBox)
             }
 
             if isOpeningMedia || (!hasRenderedFirstFrame && openingErrorMessage == nil) {
@@ -497,6 +523,10 @@ public struct PlayerView: View {
                     if char == "l" {
                         showControlsAndResetTimer()
                         showLogSheet.toggle()
+                        return nil
+                    }
+                    if char == "i" {
+                        appState.showDetailedStatsHUD.toggle()
                         return nil
                     }
                     return event

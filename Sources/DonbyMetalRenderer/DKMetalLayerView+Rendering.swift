@@ -127,6 +127,9 @@ extension DKMetalLayerView {
             self.subtitleTextures = [nil, nil, nil]
             self.subtitleTexWidth = 0
             self.subtitleTexHeight = 0
+            self.superFrameEngine?.teardown()
+            self.superFrameEngine = nil
+            self.sceneLuminanceAnalyzer?.reset()
             if let cache = self.textureCache {
                 CVMetalTextureCacheFlush(cache, 0)
             }
@@ -171,6 +174,10 @@ extension DKMetalLayerView {
             self.subtitleTextures = [nil, nil, nil]
             self.subtitleTexWidth = 0
             self.subtitleTexHeight = 0
+            self.superFrameEngine?.teardown()
+            self.superFrameEngine = nil
+            self.sceneLuminanceAnalyzer?.teardown()
+            self.sceneLuminanceAnalyzer = nil
             if let cache = self.textureCache {
                 CVMetalTextureCacheFlush(cache, 0)
             }
@@ -191,7 +198,7 @@ extension DKMetalLayerView {
         applyPendingMetalConfigLocked()
         consumePendingSubtitleClearLocked()
         guard let pixbuf = lastPixelBuffer else { return }
-        _ = renderLocked(pixbuf, colorUniforms: lastColorUniforms)
+        _ = renderLocked(pixbuf, colorUniforms: lastColorUniforms, isNewFrame: false)
     }
 
     private func calculateScale(
@@ -242,13 +249,101 @@ extension DKMetalLayerView {
     }
 
     @discardableResult
-    public func renderPixelBuffer(_ pixelBuffer: CVPixelBuffer, colorUniforms: DKGpuColorUniforms? = nil) -> Bool {
+    public func renderPixelBuffer(_ pixelBuffer: CVPixelBuffer,
+                                  colorUniforms: DKGpuColorUniforms? = nil,
+                                  isNewFrame: Bool = true) -> Bool {
         guard renderLock.try() else {
             setRenderSkipReason("tryLockBusy")
             return false
         }
         defer { renderLock.unlock() }
-        return renderLocked(pixelBuffer, colorUniforms: colorUniforms)
+        return renderLocked(pixelBuffer, colorUniforms: colorUniforms, isNewFrame: isNewFrame)
+    }
+
+    @discardableResult
+    public func renderInterpolatedFrame(alpha: Float) -> Bool {
+        guard renderLock.try() else {
+            setRenderSkipReason("tryLockBusy")
+            return false
+        }
+        defer { renderLock.unlock() }
+        applyPendingMetalConfigLocked()
+        consumePendingSubtitleClearLocked()
+
+        let sfCtrl = consumeSuperFrameControlFlags()
+        if sfCtrl.teardown {
+            superFrameEngine?.teardown()
+            superFrameEngine = nil
+            return false
+        }
+        if sfCtrl.reset {
+            superFrameEngine?.reset()
+            sceneLuminanceAnalyzer?.reset()
+            return false
+        }
+        guard sfCtrl.mode != .off,
+              let dev = device,
+              let queue = commandQueue,
+              let bgraPipe = pipelineBGRA,
+              let engine = superFrameEngine,
+              engine.hasValidPair,
+              let drawable = metalLayer.nextDrawable(),
+              let buffer = queue.makeCommandBuffer(),
+              let synthTex = engine.encodeSynthesize(commandBuffer: buffer, alpha: alpha, mode: sfCtrl.mode) else {
+            return false
+        }
+
+        let colorState = snapshotColorPipelineState()
+        var uniforms = self.lastColorUniforms
+        uniforms.edr_headroom = currentEDRHeadroom
+        let sar = Double(uniforms.ycc_offset.3 > 0.05 ? uniforms.ycc_offset.3 : 1.0)
+        let scale = calculateScale(
+            videoWidth: Double(synthTex.width) * sar,
+            videoHeight: Double(synthTex.height),
+            drawableWidth: drawable.texture.width,
+            drawableHeight: drawable.texture.height
+        )
+        let passDesc = MTLRenderPassDescriptor()
+        passDesc.colorAttachments[0].texture = drawable.texture
+        passDesc.colorAttachments[0].loadAction = .clear
+        passDesc.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: passDesc) else {
+            // `encodeSynthesize` above already encoded (and pended) a dispatch on `buffer`,
+            // but `buffer` is discarded uncommitted on this path -- drop the pending count
+            // rather than let it leak into a future frame's commit.
+            engine.discardPendingTelemetry()
+            return false
+        }
+        let viewportSize = SIMD2<Float>(Float(drawable.texture.width), Float(drawable.texture.height))
+        var vu = DKVertexUniforms(scale: scale, uvRect: SIMD4<Float>(0.0, 0.0, 1.0, 1.0))
+        var tm = DKToneMapConstants(
+            uniforms: uniforms,
+            colorOverride: colorState.override,
+            viewportSize: viewportSize,
+            frameSeed: colorState.frameSeed
+        )
+        // Past this point this frame's buffer is guaranteed to reach `commit()` below, so
+        // it is now honest to promote the pending synth-dispatch count.
+        engine.commitPendingTelemetry()
+        let itmDecision = DKITMDecision.evaluate(uniforms: uniforms, colorOverride: colorState.override); recordITMTelemetry(active: itmDecision.active, bypassReason: itmDecision.bypassReason)
+        recordSceneLuminanceTelemetry(.neutralFallback); recordRenderPath("interpolated")
+        recordSuperFrameCounters(flowDispatchCount: engine.flowDispatchCount, synthFrameCount: engine.synthFrameCount, sourceFrameCount: engine.sourceFrameCount, sceneCutCount: engine.sceneCutCount, hasValidPair: engine.hasValidPair)
+        var neutralStats = DKSceneLuminanceStats()
+        encoder.setRenderPipelineState(bgraPipe)
+        encoder.setVertexBytes(&vu, length: MemoryLayout<DKVertexUniforms>.stride, index: 0)
+        encoder.setFragmentTexture(synthTex, index: 0)
+        encoder.setFragmentBytes(&tm, length: MemoryLayout<DKToneMapConstants>.stride, index: 1)
+        if let analyzer = sceneLuminanceAnalyzer, analyzer.deviceRegistryID == dev.registryID {
+            encoder.setFragmentBuffer(analyzer.neutralStatsBuffer, offset: 0, index: 2)
+        } else {
+            encoder.setFragmentBytes(&neutralStats, length: MemoryLayout<DKSceneLuminanceStats>.stride, index: 2)
+        }
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        encodeSubtitleOverlayIfNeeded(encoder: encoder, scale: scale, edrHeadroom: uniforms.edr_headroom, transferFn: uniforms.transfer_fn)
+        encoder.endEncoding()
+        buffer.present(drawable)
+        buffer.commit()
+        return true
     }
 
     nonisolated static func isTenBitBiPlanar(_ pf: OSType) -> Bool {
@@ -260,9 +355,21 @@ extension DKMetalLayerView {
         pf == 0x73343230    // 's420'
     }
 
-    private func renderLocked(_ pixelBuffer: CVPixelBuffer, colorUniforms: DKGpuColorUniforms?) -> Bool {
+    private func renderLocked(_ pixelBuffer: CVPixelBuffer, colorUniforms: DKGpuColorUniforms?, isNewFrame: Bool = true) -> Bool {
         applyPendingMetalConfigLocked()
         consumePendingSubtitleClearLocked()
+
+        let sfCtrl = consumeSuperFrameControlFlags()
+        if sfCtrl.teardown {
+            superFrameEngine?.teardown()
+            superFrameEngine = nil
+        } else if sfCtrl.reset {
+            superFrameEngine?.reset()
+            sceneLuminanceAnalyzer?.reset()
+        }
+        let activeSuperFrameMode: DKSuperFrameMode = (isNewFrame && sfCtrl.mode != .off && metalLayer.pixelFormat == .rgba16Float) ? sfCtrl.mode : .off
+        recordSuperFrameBypassReason(DKSuperFrameBypassDecision.evaluate(mode: sfCtrl.mode, pixelFormat: metalLayer.pixelFormat, isNewFrame: isNewFrame, device: device, engine: superFrameEngine))
+        recordHistoryTextureBytes(superFrameEngine?.allocatedHistoryBytes ?? 0)
 
         sizeLock.lock()
         let drawableSize = cachedDrawableSize
@@ -320,7 +427,8 @@ extension DKMetalLayerView {
                                       drawable: drawable,
                                       queue: queue,
                                       cache: cache,
-                                      is10Bit: false)
+                                      is10Bit: false,
+                                      superFrameMode: activeSuperFrameMode)
 
         case kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
              kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
@@ -342,7 +450,8 @@ extension DKMetalLayerView {
                                       drawable: drawable,
                                       queue: queue,
                                       cache: cache,
-                                      is10Bit: true)
+                                      is10Bit: true,
+                                      superFrameMode: activeSuperFrameMode)
 
         case kCVPixelFormatType_32BGRA,
              0x42475241: // 'BGRA'
@@ -358,7 +467,8 @@ extension DKMetalLayerView {
                                   frameSeed: colorState.frameSeed,
                                   drawable: drawable,
                                   queue: queue,
-                                  cache: cache)
+                                  cache: cache,
+                                  superFrameMode: activeSuperFrameMode)
 
         default:
             let planeCount = CVPixelBufferGetPlaneCount(pixelBuffer)
@@ -373,7 +483,8 @@ extension DKMetalLayerView {
                                           drawable: drawable,
                                           queue: queue,
                                           cache: cache,
-                                          is10Bit: false)
+                                          is10Bit: false,
+                                          superFrameMode: activeSuperFrameMode)
             } else {
                 guard let pipeline = pipelineBGRA else { return false }
                 rendered = renderBGRA(pixelBuffer: pixelBuffer,
@@ -384,7 +495,8 @@ extension DKMetalLayerView {
                                       frameSeed: colorState.frameSeed,
                                       drawable: drawable,
                                       queue: queue,
-                                      cache: cache)
+                                      cache: cache,
+                                      superFrameMode: activeSuperFrameMode)
             }
         }
 
@@ -404,52 +516,6 @@ extension DKMetalLayerView {
             sizeLock.unlock()
         }
         return rendered
-    }
-
-    /// Computes the full-window subtitle canvas (including letterbox black bars) and exact letterbox margins
-    /// so ASS, SRT, and PGS subtitles can render freely into top/bottom black bars at crisp resolution.
-    public func subtitleViewportMetrics(videoWidth: Int, videoHeight: Int) -> (canvasW: Int32, canvasH: Int32, marginT: Int32, marginB: Int32, marginL: Int32, marginR: Int32) {
-        sizeLock.lock()
-        let drawSize = cachedDrawableSize
-        sizeLock.unlock()
-
-        let vidW = max(1, videoWidth)
-        let vidH = max(1, videoHeight)
-        let viewW = drawSize.width > 16 ? drawSize.width : CGFloat(vidW)
-        let viewH = drawSize.height > 16 ? drawSize.height : CGFloat(vidH)
-        let viewAspect = max(0.25, min(6.0, viewW / max(1.0, viewH)))
-        let videoAspect = max(0.25, min(6.0, CGFloat(vidW) / CGFloat(vidH)))
-
-        // Normalize full-window subtitle canvas to <=1920px long edge for crisp typography & fast libass rasterization
-        let maxEdge: CGFloat = 1920.0
-        let canvasWFloat: CGFloat
-        let canvasHFloat: CGFloat
-        if viewAspect >= 1.0 {
-            canvasWFloat = min(maxEdge, max(960.0, viewW))
-            canvasHFloat = max(360.0, (canvasWFloat / viewAspect).rounded())
-        } else {
-            canvasHFloat = min(maxEdge, max(640.0, viewH))
-            canvasWFloat = max(360.0, (canvasHFloat * viewAspect).rounded())
-        }
-        let canvasW = Int32(max(360, Int(canvasWFloat.rounded())))
-        let canvasH = Int32(max(360, Int(canvasHFloat.rounded())))
-
-        let dispW: Int32
-        let dispH: Int32
-        if videoAspect > viewAspect {
-            // Letterboxed (black bars on top & bottom, e.g. 2.39:1 movie on 16:10 display)
-            dispW = canvasW
-            dispH = Int32(max(1, min(Int(canvasH), Int((CGFloat(canvasW) / videoAspect).rounded()))))
-        } else {
-            // Pillarboxed (black bars on left & right)
-            dispH = canvasH
-            dispW = Int32(max(1, min(Int(canvasW), Int((CGFloat(canvasH) * videoAspect).rounded()))))
-        }
-        let marginT = max(0, (canvasH - dispH) / 2)
-        let marginB = max(0, canvasH - dispH - marginT)
-        let marginL = max(0, (canvasW - dispW) / 2)
-        let marginR = max(0, canvasW - dispW - marginL)
-        return (canvasW, canvasH, marginT, marginB, marginL, marginR)
     }
 
     private func encodeSubtitleOverlayIfNeeded(
@@ -491,7 +557,8 @@ extension DKMetalLayerView {
                                 drawable: CAMetalDrawable,
                                 queue: MTLCommandQueue,
                                 cache: CVMetalTextureCache,
-                                is10Bit: Bool) -> Bool {
+                                is10Bit: Bool,
+                                superFrameMode: DKSuperFrameMode) -> Bool {
         let widthY = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)
         let heightY = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
         let widthUV = CVPixelBufferGetWidthOfPlane(pixelBuffer, 1)
@@ -521,19 +588,110 @@ extension DKMetalLayerView {
             return false
         }
 
-        let passDesc = MTLRenderPassDescriptor()
-        passDesc.colorAttachments[0].texture = drawable.texture
-        passDesc.colorAttachments[0].loadAction = .clear
-        passDesc.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
-
-        guard let buffer = queue.makeCommandBuffer(),
-              let encoder = buffer.makeRenderCommandEncoder(descriptor: passDesc) else {
+        guard let buffer = queue.makeCommandBuffer() else {
             setRenderSkipReason("cmdBufFail")
             return false
         }
 
         let uMax = widthY > 0 ? min(1.0, Float(cleanW) / Float(widthY)) : 1.0
         let vMax = heightY > 0 ? min(1.0, Float(cleanH) / Float(heightY)) : 1.0
+
+        // This frame's ITM decision is pure (no side effects) -- compute it now but defer
+        // the actual `recordITMTelemetry` call (which has one) until we know `buffer` is
+        // guaranteed to reach `commit()` below, same bar as the GPU dispatch counters.
+        let itmDecision = DKITMDecision.evaluate(uniforms: uniforms, colorOverride: colorOverride)
+        var sceneStatsBuffer: MTLBuffer? = nil
+        var pendingSceneLuminance: DKSceneLuminanceTelemetry = .neutralFallback
+        var usedLuminanceAnalyzer: DKSceneLuminanceAnalyzer? = nil
+        if colorOverride.dynamicRangeBoost != .off && uniforms.transfer_fn == 0 && uniforms.use_dovi_chain == 0 && uniforms.edr_headroom > 1.05,
+           let dev = device {
+            if sceneLuminanceAnalyzer == nil || sceneLuminanceAnalyzer?.deviceRegistryID != dev.registryID {
+                sceneLuminanceAnalyzer = DKSceneLuminanceAnalyzer(device: dev)
+            }
+            if let analyzer = sceneLuminanceAnalyzer {
+                analyzer.isHUDReadbackEnabled = telemetryReadbackEnabled
+                let pf = CVPixelBufferGetPixelFormatType(pixelBuffer)
+                let isFullRange = (pf == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || pf == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange)
+                sceneStatsBuffer = analyzer.encode(commandBuffer: buffer, lumaTexture: yTex, isFullRange: isFullRange)
+                let readback = analyzer.hudReadback()
+                usedLuminanceAnalyzer = analyzer
+                // `analyzer.dispatchCount` does not include this call's dispatch yet -- it is
+                // still pending until `commitPendingDispatch()` runs below, past the last
+                // failure guard, so +1 here previews exactly what that commit will produce.
+                let projectedDispatches = analyzer.dispatchCount + 1
+                pendingSceneLuminance = readback.map { .live(logAvg: $0.emaKey, peak: $0.emaPeak, dispatchCount: projectedDispatches) } ?? .livePendingReadback(dispatchCount: projectedDispatches)
+            }
+        }
+
+        var usedSuperFrameEngine: DKSuperFrameEngine? = nil
+        if superFrameMode != .off, let dev = device, DKSuperFrameCapability.isSupported(device: dev) {
+            if superFrameEngine == nil || superFrameEngine?.deviceRegistryID != dev.registryID {
+                superFrameEngine = DKSuperFrameEngine(device: dev)
+            }
+            if let engine = superFrameEngine, engine.ensureTargets(width: cleanW, height: cleanH) {
+                engine.advanceHistorySlot()
+                if let histTex = engine.currentFrameTexture {
+                    let histPass = MTLRenderPassDescriptor()
+                    histPass.colorAttachments[0].texture = histTex
+                    histPass.colorAttachments[0].loadAction = .dontCare
+                    histPass.colorAttachments[0].storeAction = .store
+                    if let hEnc = buffer.makeRenderCommandEncoder(descriptor: histPass) {
+                        var hvu = DKVertexUniforms(scale: SIMD2<Float>(1.0, 1.0), uvRect: SIMD4<Float>(0.0, 0.0, uMax, vMax))
+                        var htm = DKToneMapConstants(
+                            uniforms: uniforms,
+                            colorOverride: .default,
+                            viewportSize: SIMD2<Float>(Float(histTex.width), Float(histTex.height)),
+                            frameSeed: 0
+                        )
+                        var neutral = DKSceneLuminanceStats()
+                        hEnc.setRenderPipelineState(pipeline)
+                        hEnc.setVertexBytes(&hvu, length: MemoryLayout<DKVertexUniforms>.stride, index: 0)
+                        hEnc.setFragmentTexture(yTex, index: 0)
+                        hEnc.setFragmentTexture(uvTex, index: 1)
+                        hEnc.setFragmentBytes(&uniforms, length: MemoryLayout<DKGpuColorUniforms>.stride, index: 0)
+                        hEnc.setFragmentBytes(&htm, length: MemoryLayout<DKToneMapConstants>.stride, index: 1)
+                        hEnc.setFragmentBytes(&neutral, length: MemoryLayout<DKSceneLuminanceStats>.stride, index: 2)
+                        hEnc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                        hEnc.endEncoding()
+                        engine.markCurrentFrameValid()
+                        engine.encodeFlowAnalysis(commandBuffer: buffer, mode: superFrameMode)
+                        usedSuperFrameEngine = engine
+                    }
+                }
+            }
+        }
+
+        let passDesc = MTLRenderPassDescriptor()
+        passDesc.colorAttachments[0].texture = drawable.texture
+        passDesc.colorAttachments[0].loadAction = .clear
+        passDesc.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: passDesc) else {
+            setRenderSkipReason("cmdBufFail")
+            // Every dispatch encoded above (ITM decision aside, which has no GPU cost) was
+            // only ever pended, never promoted -- drop them rather than let them leak into
+            // a future frame's commit, since `buffer` is discarded uncommitted here.
+            usedLuminanceAnalyzer?.discardPendingDispatch()
+            usedSuperFrameEngine?.discardPendingTelemetry()
+            return false
+        }
+
+        // Past this point `buffer` is guaranteed to reach `commit()` below, so it is now
+        // honest to promote every pending counter and publish this frame's telemetry --
+        // never before this guard.
+        recordITMTelemetry(active: itmDecision.active, bypassReason: itmDecision.bypassReason)
+        if let analyzer = usedLuminanceAnalyzer {
+            analyzer.commitPendingDispatch()
+            recordSceneLuminanceTelemetry(pendingSceneLuminance)
+        } else {
+            recordSceneLuminanceTelemetry(.neutralFallback)
+        }
+        if let engine = usedSuperFrameEngine {
+            engine.commitPendingTelemetry()
+            recordSuperFrameCounters(flowDispatchCount: engine.flowDispatchCount, synthFrameCount: engine.synthFrameCount, sourceFrameCount: engine.sourceFrameCount, sceneCutCount: engine.sceneCutCount, hasValidPair: engine.hasValidPair)
+        }
+        recordRenderPath("biplanar")
+
         let viewportSize = SIMD2<Float>(Float(drawable.texture.width), Float(drawable.texture.height))
         var vu = DKVertexUniforms(scale: scale, uvRect: SIMD4<Float>(0.0, 0.0, uMax, vMax))
         var tm = DKToneMapConstants(
@@ -542,6 +700,7 @@ extension DKMetalLayerView {
             viewportSize: viewportSize,
             frameSeed: frameSeed
         )
+        var neutralStats = DKSceneLuminanceStats()
 
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&vu, length: MemoryLayout<DKVertexUniforms>.stride, index: 0)
@@ -549,6 +708,11 @@ extension DKMetalLayerView {
         encoder.setFragmentTexture(uvTex, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<DKGpuColorUniforms>.stride, index: 0)
         encoder.setFragmentBytes(&tm, length: MemoryLayout<DKToneMapConstants>.stride, index: 1)
+        if let statsBuf = sceneStatsBuffer {
+            encoder.setFragmentBuffer(statsBuf, offset: 0, index: 2)
+        } else {
+            encoder.setFragmentBytes(&neutralStats, length: MemoryLayout<DKSceneLuminanceStats>.stride, index: 2)
+        }
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
 
         encodeSubtitleOverlayIfNeeded(encoder: encoder, scale: scale, edrHeadroom: uniforms.edr_headroom, transferFn: uniforms.transfer_fn)
@@ -568,7 +732,8 @@ extension DKMetalLayerView {
                             frameSeed: UInt32,
                             drawable: CAMetalDrawable,
                             queue: MTLCommandQueue,
-                            cache: CVMetalTextureCache) -> Bool {
+                            cache: CVMetalTextureCache,
+                            superFrameMode: DKSuperFrameMode) -> Bool {
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
 
@@ -601,10 +766,15 @@ extension DKMetalLayerView {
             viewportSize: viewportSize,
             frameSeed: frameSeed
         )
+        let itmDecision = DKITMDecision.evaluate(uniforms: uniforms, colorOverride: colorOverride); recordITMTelemetry(active: itmDecision.active, bypassReason: itmDecision.bypassReason)
+        recordSceneLuminanceTelemetry(.neutralFallback); recordRenderPath("bgra")
+        if superFrameMode != .off { recordSuperFrameBypassReason(.renderPathUnsupported); recordHistoryTextureBytes(0) }
+        var neutralStats = DKSceneLuminanceStats()
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&vu, length: MemoryLayout<DKVertexUniforms>.stride, index: 0)
         encoder.setFragmentTexture(bgraTex, index: 0)
         encoder.setFragmentBytes(&tm, length: MemoryLayout<DKToneMapConstants>.stride, index: 1)
+        encoder.setFragmentBytes(&neutralStats, length: MemoryLayout<DKSceneLuminanceStats>.stride, index: 2)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
 
         encodeSubtitleOverlayIfNeeded(encoder: encoder, scale: scale, edrHeadroom: uniforms.edr_headroom, transferFn: 0)

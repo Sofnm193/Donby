@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Görlen bölümler";
 "trakt.settings.title.051" = "Dowam etmek";
 "trakt.settings.toast.004" = "Trakt baglanyşygy kesildi";
+"trakt.settings.toast.042" = "Baglanyşyk kesildi, ýöne uzakdan ýatyrmak başartmady. Trakt birikdirilen programmalar sahypasyndan Donby-ny el bilen aýryň.";
+"trakt.settings.label.043" = "Trakt ygtyýarnamasynyň möhleti gutardy. Gaýtadan giriň.";
+"trakt.settings.label.044" = "Birikdirilen programmalary dolandyrmak";
 "trakt.settings.toast.030" = "Işjeňleşdiriş kody göçürildi %@";
 "trakt.sync.text.001" = "Giriş proksisi dogry Client ID gaýtarmady, birazdan gaýtadan synanyşyň";
 "trakt.sync.text.002" = "Ilki Trakt Client ID we Client Secret giriziň";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Ýaýlym dolandyryşy we ýüklenme Jellyfin SyncPlay serweriniň kadalaryna eýerýär.";
 "watchparty.entry.find_match" = "Wideony deňeşdir";
 "watchparty.entry.waiting_host_media" = "Sinhronlaşan ýaýlymy başlatmak üçin wideo saýlaň";
+"player.sdrToHdr.title" = "SDR-den HDR-e";
+"player.sdrToHdr.off" = "Öçük";
+"player.sdrToHdr.natural" = "Tebigy";
+"player.sdrToHdr.cinema" = "Kino";
+"player.sdrToHdr.vivid" = "Aýdyň";
+"player.superFrame.title" = "Super Kadr";
+"player.superFrame.off" = "Öçük";
+"player.superFrame.low" = "Tekiz";
+"player.superFrame.medium" = "Standart";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "Häzirki GPU ýa-da gyzgynlyk ýagdaýynda elýeterli däl";
+"player.enhancement.section" = "Şekil gowulandyrma";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Jikme-jik statistika HUD";
+"player.statsHud.title" = "Reňklemek telemetriýasy";
+"player.statsHud.section.display" = "Ekran we FPS";
+"player.statsHud.section.itm" = "SDR-den HDR-e (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Dekodlama we geçiriş";
+"player.statsHud.status.active" = "IŞJEŇ";
+"player.statsHud.status.bypassed" = "SAPLANDY";
+"player.statsHud.status.off" = "ÖÇÜK";

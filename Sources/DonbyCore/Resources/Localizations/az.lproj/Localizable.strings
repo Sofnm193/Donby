@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "İzlənilmiş seriallar";
 "trakt.settings.title.051" = "İzləməyə davam et";
 "trakt.settings.toast.004" = "Trakt ilə əlaqə kəsildi";
+"trakt.settings.toast.042" = "Bağlantı kəsildi, lakin uzaqdan ləğvetmə uğursuz oldu. Trakt qoşulmuş tətbiqlər səhifəsindən Donby tətbiqini əl ilə silin.";
+"trakt.settings.label.043" = "Trakt icazəsinin vaxtı bitib. Yenidən daxil olun.";
+"trakt.settings.label.044" = "Qoşulmuş tətbiqləri idarə et";
 "trakt.settings.toast.030" = "Aktivləşdirmə kodu kopyalandı: %@";
 "trakt.sync.text.001" = "Giriş proksisi etibarlı Client ID qaytarmadı, bir az sonra yenidən cəhd edin";
 "trakt.sync.text.002" = "Əvvəlcə Trakt Client ID və Client Secret daxil edin";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Oxutma idarəetməsi və buferləmə Jellyfin SyncPlay server qaydalarına tabedir.";
 "watchparty.entry.find_match" = "Videonu uyğunlaşdır";
 "watchparty.entry.waiting_host_media" = "Sinxron oxutmaya başlamaq üçün video seçin";
+"player.sdrToHdr.title" = "SDR-dən HDR-ə";
+"player.sdrToHdr.off" = "Bağlı";
+"player.sdrToHdr.natural" = "Təbii";
+"player.sdrToHdr.cinema" = "Kino";
+"player.sdrToHdr.vivid" = "Canlı";
+"player.superFrame.title" = "Super Kadr";
+"player.superFrame.off" = "Bağlı";
+"player.superFrame.low" = "Səlis";
+"player.superFrame.medium" = "Standart";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "Cari GPU və ya istilik vəziyyətində əlçatan deyil";
+"player.enhancement.section" = "Təsvir Təkmilləşdirmə";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Ətraflı Statistika HUD";
+"player.statsHud.title" = "Render Telemetriyası";
+"player.statsHud.section.display" = "Ekran və FPS";
+"player.statsHud.section.itm" = "SDR-dən HDR-ə (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Kadr (MCFI)";
+"player.statsHud.section.playback" = "Dekodlaşdırma və Boru Kəməri";
+"player.statsHud.status.active" = "AKTİV";
+"player.statsHud.status.bypassed" = "BAYPAS EDİLDİ";
+"player.statsHud.status.off" = "SÖNÜK";

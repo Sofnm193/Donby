@@ -166,6 +166,7 @@ extension PlayerView {
             volume: $volume,
             isMuted: $isMuted,
             colorPipelineState: $colorPipelineState,
+            showDetailedStatsHUD: $appState.showDetailedStatsHUD,
             accentColor: drawerSelectedAccentTint(),
             onAdjacentEpisode: { playAdjacentEpisode(offset: $0) },
             onSeekRelative: { seekRelative($0) },
@@ -445,6 +446,15 @@ extension PlayerView {
             Button(L10n.t("player.menu.view_logs", "查看运行日志 (L)")) {
                 showLogSheet = true
             }
+            Button {
+                appState.showDetailedStatsHUD.toggle()
+            } label: {
+                if appState.showDetailedStatsHUD {
+                    Label(L10n.t("player.statsHud.toggle", "详细统计信息 HUD (I)"), systemImage: "checkmark")
+                } else {
+                    Text(L10n.t("player.statsHud.toggle", "详细统计信息 HUD (I)"))
+                }
+            }
         }
         Divider()
         Button(L10n.t("player.menu.toggle_fullscreen", "切换全屏 (F)")) {
@@ -616,6 +626,7 @@ private struct PlayerBottomControlBarView<
     @Binding var volume: Float
     @Binding var isMuted: Bool
     @Binding var colorPipelineState: PlayerColorPipelineState
+    @Binding var showDetailedStatsHUD: Bool
     let accentColor: Color
     let onAdjacentEpisode: (Int) -> Void
     let onSeekRelative: (Double) -> Void
@@ -741,9 +752,11 @@ private struct PlayerBottomControlBarView<
                         activeLineName: activeLineName,
                         accentColor: accentColor,
                         colorPipelineState: $colorPipelineState,
+                        superFrameCapable: PerfBudgetGate.allowsSuperFrame() && DKSuperFrameCapability.isDefaultDeviceSupported(),
                         onToggleHardwareDecode: onToggleHardwareDecode,
                         onSwitchLine: onSwitchLine,
-                        onOpenMediaInfo: onOpenMediaInfo
+                        onOpenMediaInfo: onOpenMediaInfo,
+                        showDetailedStatsHUD: $showDetailedStatsHUD
                     )
 
                     PlayerCircleMenu(tooltip: L10n.t("player.hud.speed", "播放速度")) {

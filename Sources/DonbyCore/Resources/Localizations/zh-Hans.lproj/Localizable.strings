@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "已看剧集";
 "trakt.settings.title.051" = "继续观看";
 "trakt.settings.toast.004" = "已断开 Trakt 连接";
+"trakt.settings.toast.042" = "已断开，但远程撤销失败，请前往 Trakt 已连接应用页面手动断开 Donby";
+"trakt.settings.label.043" = "Trakt 授权已失效，需要重新登录";
+"trakt.settings.label.044" = "管理已连接应用";
 "trakt.settings.toast.030" = "已复制激活码 %@";
 "trakt.sync.text.001" = "登录代理未返回有效的 Client ID，请稍后重试";
 "trakt.sync.text.002" = "请先填写 Trakt Client ID 和 Client Secret";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "播放权限与缓冲策略由 Jellyfin SyncPlay 服务端管理";
 "watchparty.entry.find_match" = "匹配影片";
 "watchparty.entry.waiting_host_media" = "选择一部影片开始同步播放";
+"player.sdrToHdr.title" = "SDR 转 HDR";
+"player.sdrToHdr.off" = "关闭";
+"player.sdrToHdr.natural" = "自然";
+"player.sdrToHdr.cinema" = "影院";
+"player.sdrToHdr.vivid" = "鲜明";
+"player.superFrame.title" = "超帧";
+"player.superFrame.off" = "关闭";
+"player.superFrame.low" = "柔和";
+"player.superFrame.medium" = "标准";
+"player.superFrame.high" = "极致";
+"player.superFrame.unavailable" = "当前设备或功耗状态不可用";
+"player.enhancement.section" = "画质增强";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "详细统计信息 HUD";
+"player.statsHud.title" = "实时渲染统计";
+"player.statsHud.section.display" = "显示与帧率";
+"player.statsHud.section.itm" = "SDR 转 HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "超帧 (MCFI)";
+"player.statsHud.section.playback" = "解码与管线";
+"player.statsHud.status.active" = "运行中";
+"player.statsHud.status.bypassed" = "已旁路";
+"player.statsHud.status.off" = "已关闭";

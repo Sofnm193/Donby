@@ -178,11 +178,19 @@ extension DKMetalLayerView {
         uint frameSeed;
 
         float2 viewportSize;
-        uint pad0;
-        uint pad1;
+        float chromaKnee;
+        float skinProtection;
     };
 
     static_assert(sizeof(DKToneMapConstantsMSL) == 64, "DKToneMapConstantsMSL layout mismatch");
+
+    // 16-byte neutral scene-luminance stats, mirrors DKSceneLuminanceStats (Swift).
+    struct DKSceneLuminanceStatsMSL {
+        float emaKey;
+        float emaPeak;
+        float prevKey;
+        uint flags;
+    };
 
     struct DKSubtitleFragmentUniformsMSL {
         float edr_headroom;
@@ -382,8 +390,55 @@ extension DKMetalLayerView {
         return fract((p3.x + p3.y) * p3.z);
     }
 
-    // Stage 2: Hue-preserving Dynamic Range Boost / Inverse Tone Mapping
-    inline float3 apply_dynamic_range_boost(float3 p3, bool isHDRBase, constant DKToneMapConstantsMSL &tm) {
+    // ITM v2 helpers: C1 highlight expansion, chroma compression, skin-tone mask.
+    inline float itm_highlight_expand(float Lt, float P, float targetPeak, float k) {
+        float span = max(targetPeak - P, 1e-4f);
+        float x = clamp((Lt - P) / span, 0.0f, 4.0f);
+        float denom = max(tanh(k), 1e-4f);
+        return P + span * (tanh(k * x) / denom);
+    }
+
+    inline float3 itm_chroma_compress(float3 dir, float g, float chromaKnee) {
+        float s = 1.0f / (1.0f + max(chromaKnee, 0.0f) * max(g - 1.0f, 0.0f));
+        return mix(float3(1.0f), dir, s);
+    }
+
+    inline float itm_skin_mask(float3 dir) {
+        float mx = max(dir.r, max(dir.g, dir.b));
+        float mn = min(dir.r, min(dir.g, dir.b));
+        if (mx <= 1e-4f) {
+            return 0.0f;
+        }
+        float sat = (mx - mn) / mx;
+        float orderScore = smoothstep(0.0f, 0.12f, dir.r - dir.g) * smoothstep(0.0f, 0.25f, dir.g - dir.b);
+        float satScore = smoothstep(0.06f, 0.18f, sat) * (1.0f - smoothstep(0.55f, 0.85f, sat));
+        return clamp(orderScore * satScore, 0.0f, 1.0f);
+    }
+
+    // BT.709-sourced midtone chroma gently widened toward native P3 saturation,
+    // with a highlight desaturation roll-off so near-clipped colors never go neon.
+    inline float3 apply_sdr_to_hdr_gamut_expand(float3 c, constant DKToneMapConstantsMSL &tm, bool isHDRBase, uint primaries) {
+        bool allowEDR = (tm.physicalHeadroom > 1.05f && tm.dynamicRange != 3u);
+        if (isHDRBase || primaries != 0u || tm.dynamicRangeBoost == 0u || !allowEDR) {
+            return c;
+        }
+        const float3 kP3Lum = float3(0.22897456f, 0.69173852f, 0.07928691f);
+        float3 safeC = max(c, 0.0f);
+        float L = dot(safeC, kP3Lum);
+        if (L <= 1e-6f) {
+            return safeC;
+        }
+        float midGain = mix(1.0f, 1.08f, smoothstep(0.05f, 0.55f, L));
+        float3 chroma = safeC - L;
+        float3 widened = L + chroma * midGain;
+        float rollOff = smoothstep(0.65f, 1.0f, L);
+        return mix(widened, safeC, rollOff);
+    }
+
+    // Stage 2: Hue-preserving Dynamic Range Boost / Inverse Tone Mapping (ITM v2):
+    // shadow/midtone C1 anchor, tanh-based headroom-scaled highlight expansion,
+    // chroma compression against neon speculars, and skin-tone gain protection.
+    inline float3 apply_dynamic_range_boost(float3 p3, bool isHDRBase, constant DKToneMapConstantsMSL &tm, constant DKSceneLuminanceStatsMSL &sceneStats) {
         if (tm.dynamicRangeBoost == 0u) {
             return p3;
         }
@@ -393,44 +448,68 @@ extension DKMetalLayerView {
         if (L <= 1e-6f) {
             return safeP3;
         }
+        float3 dir = safeP3 / L;
 
         float ceiling;
         float L_out;
+        float L_toe;
         if (!isHDRBase) {
             bool allowEDR = (tm.physicalHeadroom > 1.05f && tm.dynamicRange != 3u);
             ceiling = allowEDR ? max(tm.physicalHeadroom, 1.0f) : 1.0f;
+
+            float emaKey = (sceneStats.flags != 0u) ? clamp(sceneStats.emaKey, 0.04f, 0.65f) : 0.18f;
+            float emaPeak = (sceneStats.flags != 0u) ? clamp(sceneStats.emaPeak, 0.45f, 1.2f) : 1.0f;
+
+            // Shadow/midtone C1 anchor: pivot slides lower in dark scenes so
+            // speculars have more room to pop, while the black floor (L < 0.08)
+            // stays pinned.
+            float P = mix(0.28f, 0.38f, smoothstep(0.08f, 0.45f, emaKey));
             float toeAmt = (tm.dynamicRangeBoost == 1u) ? 0.04f : ((tm.dynamicRangeBoost == 2u) ? 0.07f : 0.10f);
-            float L_toe = L * (1.0f - toeAmt * smoothstep(0.28f, 0.0f, L));
-            float u = max(L_toe - 0.35f, 0.0f) / 0.65f;
-            if (u <= 0.0f) {
-                L_out = L_toe;
-            } else if (allowEDR) {
+            L_toe = L * (1.0f - toeAmt * smoothstep(0.08f, 0.0f, L));
+
+            if (allowEDR) {
                 float desiredPeak = (tm.dynamicRangeBoost == 1u) ? 1.55f : ((tm.dynamicRangeBoost == 2u) ? 2.25f : 3.20f);
-                float targetPeak = min(ceiling * 0.96f, desiredPeak);
-                float extraGain = max(targetPeak - 1.0f, 0.0f);
-                float L_boost = L_toe + extraGain * pow(u, 1.45f);
-                L_out = soft_knee_cap(L_boost, ceiling);
+                desiredPeak *= clamp(emaPeak, 0.85f, 1.15f);
+                float targetPeak = min(ceiling * 0.96f, max(desiredPeak, P + 0.05f));
+                float k = (tm.dynamicRangeBoost == 1u) ? 1.6f : ((tm.dynamicRangeBoost == 2u) ? 1.9f : 2.2f);
+                L_out = (L_toe <= P) ? L_toe : itm_highlight_expand(L_toe, P, targetPeak, k);
+                L_out = soft_knee_cap(L_out, ceiling);
             } else {
+                float u = max(L_toe - P, 0.0f) / max(1.0f - P, 1e-4f);
                 float punch = (tm.dynamicRangeBoost == 1u) ? 0.14f : ((tm.dynamicRangeBoost == 2u) ? 0.24f : 0.34f);
-                float L_boost = L_toe + punch * pow(u, 1.35f) * (1.0f - min(u, 1.0f) * 0.65f);
+                float L_boost = L_toe + punch * pow(clamp(u, 0.0f, 1.0f), 1.35f) * (1.0f - min(u, 1.0f) * 0.65f);
                 L_out = soft_knee_cap(L_boost, 1.0f);
             }
+
+            float g = L_out / max(L_toe, 1e-4f);
+            float3 dir2 = itm_chroma_compress(dir, g, tm.chromaKnee);
+            float skin = itm_skin_mask(dir);
+            float gSkin = mix(g, min(g, 1.25f), skin * clamp(tm.skinProtection, 0.0f, 1.0f));
+            float3 res = dir2 * L_toe * gSkin;
+
+            float maxC = max(res.r, max(res.g, res.b));
+            if (maxC > ceiling * 0.85f) {
+                res *= (soft_knee_cap(maxC, ceiling) / maxC);
+            }
+            return res;
         } else {
+            // HDR-base: gentle HDR-only dynamic enhancer — never apply SDR ITM
+            // to HDR10/HLG/DoVi sources, just a mild midtone lift under ceiling.
             ceiling = max(tm.physicalHeadroom, 1.0f);
             float toeAmt = (tm.dynamicRangeBoost == 1u) ? 0.03f : ((tm.dynamicRangeBoost == 2u) ? 0.05f : 0.07f);
-            float L_toe = L * (1.0f - toeAmt * smoothstep(0.08f, 0.0f, L));
+            L_toe = L * (1.0f - toeAmt * smoothstep(0.08f, 0.0f, L));
             float liftStrength = (tm.dynamicRangeBoost == 1u) ? 0.16f : ((tm.dynamicRangeBoost == 2u) ? 0.30f : 0.45f);
             float midMask = smoothstep(0.03f, 0.25f, L_toe);
             float L_boost = L_toe * (1.0f + liftStrength * midMask);
             L_out = soft_knee_cap(L_boost, ceiling);
-        }
 
-        float3 res = safeP3 * (L_out / L);
-        float maxC = max(res.r, max(res.g, res.b));
-        if (maxC > ceiling * 0.85f) {
-            res *= (soft_knee_cap(maxC, ceiling) / maxC);
+            float3 res = safeP3 * (L_out / L);
+            float maxC = max(res.r, max(res.g, res.b));
+            if (maxC > ceiling * 0.85f) {
+                res *= (soft_knee_cap(maxC, ceiling) / maxC);
+            }
+            return res;
         }
-        return res;
     }
 
     // Stage 3: Full-resolution Display P3 photometric luminance extraction & tonal shaping
@@ -507,8 +586,8 @@ extension DKMetalLayerView {
         return max(p3 * (1.0f + texVal * amp * envelope), 0.0f);
     }
 
-    inline float3 apply_color_pipeline_post(float3 p3, bool isHDRBase, float2 fragPosXY, constant DKToneMapConstantsMSL &tm) {
-        float3 c = apply_dynamic_range_boost(p3, isHDRBase, tm);
+    inline float3 apply_color_pipeline_post(float3 p3, bool isHDRBase, float2 fragPosXY, constant DKToneMapConstantsMSL &tm, constant DKSceneLuminanceStatsMSL &sceneStats) {
+        float3 c = apply_dynamic_range_boost(p3, isHDRBase, tm, sceneStats);
         c = apply_color_mode(c, isHDRBase, tm);
         c = apply_procedural_texture(c, fragPosXY, tm);
         return c;
@@ -518,7 +597,8 @@ extension DKMetalLayerView {
                                           texture2d<float, access::sample> texY [[texture(0)]],
                                           texture2d<float, access::sample> texUV [[texture(1)]],
                                           constant DKGpuColorUniformsMSL &u [[buffer(0)]],
-                                          constant DKToneMapConstantsMSL &tm [[buffer(1)]]) {
+                                          constant DKToneMapConstantsMSL &tm [[buffer(1)]],
+                                          constant DKSceneLuminanceStatsMSL &sceneStats [[buffer(2)]]) {
         constexpr sampler s(address::clamp_to_edge, filter::linear);
         float ySample = texY.sample(s, in.texCoord).r;
         float2 uvSample = texUV.sample(s, in.texCoord).rg;
@@ -604,19 +684,22 @@ extension DKMetalLayerView {
 
         float3 outP3 = gamut_map_to_linear_p3(linearRGB, u.primaries);
         bool isHDRBase = (u.transfer_fn != 0 && tm.dynamicRange != 3u);
-        outP3 = apply_color_pipeline_post(outP3, isHDRBase, in.position.xy, tm);
+        outP3 = apply_sdr_to_hdr_gamut_expand(outP3, tm, isHDRBase, u.primaries);
+        outP3 = apply_color_pipeline_post(outP3, isHDRBase, in.position.xy, tm, sceneStats);
         return float4(outP3, 1.0f);
     }
 
     // 32-bit BGRA fallback converted to Linear Display P3
     fragment float4 fragment_bgra(VertexOut in [[stage_in]],
                                   texture2d<float, access::sample> tex [[texture(0)]],
-                                  constant DKToneMapConstantsMSL &tm [[buffer(1)]]) {
+                                  constant DKToneMapConstantsMSL &tm [[buffer(1)]],
+                                  constant DKSceneLuminanceStatsMSL &sceneStats [[buffer(2)]]) {
         constexpr sampler s(address::clamp_to_edge, filter::linear);
         float4 c = tex.sample(s, in.texCoord);
         float3 lin = srgb_to_linear(c.rgb);
         float3 outP3 = gamut_map_to_linear_p3(lin, 0);
-        outP3 = apply_color_pipeline_post(outP3, false, in.position.xy, tm);
+        outP3 = apply_sdr_to_hdr_gamut_expand(outP3, tm, false, 0u);
+        outP3 = apply_color_pipeline_post(outP3, false, in.position.xy, tm, sceneStats);
         return float4(outP3, c.a);
     }
 

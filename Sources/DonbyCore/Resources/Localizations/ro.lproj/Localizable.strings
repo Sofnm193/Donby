@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Episoade vizionate";
 "trakt.settings.title.051" = "Continuați vizionarea";
 "trakt.settings.toast.004" = "Trakt a fost deconectat";
+"trakt.settings.toast.042" = "Deconectat, dar revocarea la distanta a esuat. Elimina manual Donby din pagina Aplicatii conectate din Trakt.";
+"trakt.settings.label.043" = "Autorizarea Trakt a expirat. Conecteaza-te din nou.";
+"trakt.settings.label.044" = "Gestioneaza aplicatiile conectate";
 "trakt.settings.toast.030" = "Codul de activare %@ a fost copiat";
 "trakt.sync.text.001" = "Proxy-ul de autentificare nu a returnat un Client ID valid. Reîncercați mai târziu.";
 "trakt.sync.text.002" = "Introduceți mai întâi Client ID și Client Secret Trakt";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Comenzile de redare şi memorarea tampon urmează regulile serverului Jellyfin SyncPlay.";
 "watchparty.entry.find_match" = "Potriveşte videoclipul";
 "watchparty.entry.waiting_host_media" = "Alege un videoclip pentru a începe redarea sincronizată";
+"player.sdrToHdr.title" = "SDR la HDR";
+"player.sdrToHdr.off" = "Oprit";
+"player.sdrToHdr.natural" = "Natural";
+"player.sdrToHdr.cinema" = "Cinema";
+"player.sdrToHdr.vivid" = "Viu";
+"player.superFrame.title" = "Super Frame";
+"player.superFrame.off" = "Oprit";
+"player.superFrame.low" = "Fluid";
+"player.superFrame.medium" = "Standard";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "Indisponibil pe GPU-ul sau starea termică actuală";
+"player.enhancement.section" = "Îmbunătățire imagine";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "HUD statistici detaliate";
+"player.statsHud.title" = "Telemetrie de randare";
+"player.statsHud.section.display" = "Afișaj și FPS";
+"player.statsHud.section.itm" = "SDR la HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Decodare și pipeline";
+"player.statsHud.status.active" = "ACTIV";
+"player.statsHud.status.bypassed" = "OCOLIT";
+"player.statsHud.status.off" = "OPRIT";

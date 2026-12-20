@@ -48,9 +48,11 @@ struct PlayerDecoderCircleMenu: View {
     let activeLineName: String
     let accentColor: Color
     @Binding var colorPipelineState: PlayerColorPipelineState
+    let superFrameCapable: Bool
     let onToggleHardwareDecode: () -> Void
     let onSwitchLine: () -> Void
     let onOpenMediaInfo: () -> Void
+    @Binding var showDetailedStatsHUD: Bool
     @State private var hoverBox = DonbyMenuHoverBox()
 
     var body: some View {
@@ -77,6 +79,15 @@ struct PlayerDecoderCircleMenu: View {
                     if let br = PlayerMediaSpecFormatter.bitrateString(stats: stats, currentItem: currentItem) {
                         Text(L10n.f("player.decoder_menu.bitrate", "码率: %@", String(describing: br)))
                     }
+                    Button {
+                        showDetailedStatsHUD.toggle()
+                    } label: {
+                        if showDetailedStatsHUD {
+                            Label(L10n.t("player.statsHud.toggle", "详细统计信息 HUD (I)"), systemImage: "checkmark")
+                        } else {
+                            Text(L10n.t("player.statsHud.toggle", "详细统计信息 HUD (I)"))
+                        }
+                    }
                 }
                 Divider()
                 Section(L10n.t("player.decoder_menu.decode_and_line", "解码与线路")) {
@@ -91,6 +102,7 @@ struct PlayerDecoderCircleMenu: View {
                 Section(L10n.t("player.media_info.color_management", "色彩管理")) {
                     dynamicRangeSubmenu(stats: stats)
                     dynamicRangeBoostSubmenu
+                    superFrameSubmenu
                     colorModeSubmenu
                     textureSubmenu
                     if isColorModified {
@@ -155,6 +167,30 @@ struct PlayerDecoderCircleMenu: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var superFrameSubmenu: some View {
+        Menu(L10n.t("player.superFrame.title", "超帧")) {
+            if !superFrameCapable {
+                Text(L10n.t("player.superFrame.unavailable", "当前设备不支持超帧"))
+            }
+            ForEach(PlayerSuperFrameMode.allCases, id: \.self) { mode in
+                Button {
+                    colorPipelineState.superFrameMode = mode
+                } label: {
+                    menuOptionLabel(
+                        superFrameModeTitle(mode),
+                        isSelected: colorPipelineState.superFrameMode == mode
+                    )
+                }
+                .disabled(!superFrameCapable)
+            }
+        }
+    }
+
+    private func superFrameModeTitle(_ mode: PlayerSuperFrameMode) -> String {
+        L10n.t(mode.localizationKey, mode.defaultChineseTitle)
     }
 
     @ViewBuilder

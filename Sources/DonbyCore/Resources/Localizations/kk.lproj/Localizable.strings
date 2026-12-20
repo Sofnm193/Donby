@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Көрілген сериалдар";
 "trakt.settings.title.051" = "Көруді жалғастыру";
 "trakt.settings.toast.004" = "Trakt байланысы ажыратылды";
+"trakt.settings.toast.042" = "Ажыратылды, бірақ қашықтан жою сәтсіз аяқталды. Trakt қосылған қолданбалар бетінен Donby қолданбасын қолмен өшіріңіз.";
+"trakt.settings.label.043" = "Trakt авторизациясының мерзімі аяқталды. Қайта кіріңіз.";
+"trakt.settings.label.044" = "Қосылған қолданбаларды басқару";
 "trakt.settings.toast.030" = "Белсендіру коды көшірілді: %@";
 "trakt.sync.text.001" = "Кіру проксиі жарамды Client ID қайтармады, сәлден соң қайталаңыз";
 "trakt.sync.text.002" = "Алдымен Trakt Client ID мен Client Secret енгізіңіз";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Ойнату басқармасы мен буферлеу Jellyfin SyncPlay сервер ережелеріне бағынады.";
 "watchparty.entry.find_match" = "Бейнені сәйкестендіру";
 "watchparty.entry.waiting_host_media" = "Синхронды ойнатуды бастау үшін бейне таңдаңыз";
+"player.sdrToHdr.title" = "SDR-ден HDR-ге";
+"player.sdrToHdr.off" = "Өшірулі";
+"player.sdrToHdr.natural" = "Табиғи";
+"player.sdrToHdr.cinema" = "Кино";
+"player.sdrToHdr.vivid" = "Айқын";
+"player.superFrame.title" = "Суперкадр";
+"player.superFrame.off" = "Өшірулі";
+"player.superFrame.low" = "Бірқалыпты";
+"player.superFrame.medium" = "Стандартты";
+"player.superFrame.high" = "Ультра";
+"player.superFrame.unavailable" = "Ағымдағы GPU немесе қызу күйінде қолжетімсіз";
+"player.enhancement.section" = "Кескінді жақсарту";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Егжей-тегжейлі статистика HUD";
+"player.statsHud.title" = "Рендеринг телеметриясы";
+"player.statsHud.section.display" = "Экран және FPS";
+"player.statsHud.section.itm" = "SDR-ден HDR-ге (ITM v2)";
+"player.statsHud.section.superFrame" = "Супер кадр (MCFI)";
+"player.statsHud.section.playback" = "Декодтау және құбыр";
+"player.statsHud.status.active" = "БЕЛСЕНДІ";
+"player.statsHud.status.bypassed" = "АЙНАЛЫП ӨТІЛДІ";
+"player.statsHud.status.off" = "ӨШІРУЛІ";

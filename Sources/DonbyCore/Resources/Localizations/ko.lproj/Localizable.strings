@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "시청한 시리즈";
 "trakt.settings.title.051" = "이어서 보기";
 "trakt.settings.toast.004" = "Trakt 연결을 해제했습니다";
+"trakt.settings.toast.042" = "연결이 해제되었지만 원격 철회에 실패했습니다. Trakt 연결된 앱 페이지에서 Donby를 직접 해제해 주세요.";
+"trakt.settings.label.043" = "Trakt 인증이 만료되었습니다. 다시 로그인해 주세요.";
+"trakt.settings.label.044" = "연결된 앱 관리";
 "trakt.settings.toast.030" = "활성화 코드 %@을(를) 복사했습니다";
 "trakt.sync.text.001" = "로그인 프록시가 유효한 Client ID를 반환하지 않았습니다. 잠시 후 다시 시도하세요.";
 "trakt.sync.text.002" = "먼저 Trakt Client ID와 Client Secret을 입력하세요";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "재생 제어와 버퍼링은 Jellyfin SyncPlay 서버 규칙을 따릅니다.";
 "watchparty.entry.find_match" = "동영상 매칭";
 "watchparty.entry.waiting_host_media" = "동기화 재생을 시작할 동영상을 선택하세요";
+"player.sdrToHdr.title" = "SDR→HDR 변환";
+"player.sdrToHdr.off" = "끄기";
+"player.sdrToHdr.natural" = "자연스럽게";
+"player.sdrToHdr.cinema" = "시네마";
+"player.sdrToHdr.vivid" = "선명하게";
+"player.superFrame.title" = "슈퍼 프레임";
+"player.superFrame.off" = "끄기";
+"player.superFrame.low" = "부드럽게";
+"player.superFrame.medium" = "표준";
+"player.superFrame.high" = "울트라";
+"player.superFrame.unavailable" = "현재 GPU 또는 발열 상태에서는 사용할 수 없습니다";
+"player.enhancement.section" = "화질 향상";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "상세 통계 HUD";
+"player.statsHud.title" = "렌더링 텔레메트리";
+"player.statsHud.section.display" = "화면 및 FPS";
+"player.statsHud.section.itm" = "SDR to HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "슈퍼 프레임 (MCFI)";
+"player.statsHud.section.playback" = "디코딩 및 파이프라인";
+"player.statsHud.status.active" = "활성";
+"player.statsHud.status.bypassed" = "우회됨";
+"player.statsHud.status.off" = "꺼짐";

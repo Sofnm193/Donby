@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "İzlenen Diziler";
 "trakt.settings.title.051" = "İzlemeye Devam Et";
 "trakt.settings.toast.004" = "Trakt bağlantısı kesildi";
+"trakt.settings.toast.042" = "Baglanti kesildi ancak uzaktan iptal basarisiz oldu. Lutfen Trakt Bagli Uygulamalar sayfasindan Donby uygulamasini manuel olarak kaldirin.";
+"trakt.settings.label.043" = "Trakt yetkilendirmesinin suresi doldu. Lutfen tekrar giris yapin.";
+"trakt.settings.label.044" = "Bagli Uygulamalari Yonet";
 "trakt.settings.toast.030" = "Etkinleştirme kodu kopyalandı %@";
 "trakt.sync.text.001" = "Giriş vekil sunucusu geçerli bir Client ID döndürmedi, biraz sonra yeniden deneyin";
 "trakt.sync.text.002" = "Önce Trakt Client ID ve Client Secret değerlerini girin";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Oynatma kontrolleri ve arabelleğe alma, Jellyfin SyncPlay sunucu kurallarını izler.";
 "watchparty.entry.find_match" = "Videoyu eşle";
 "watchparty.entry.waiting_host_media" = "Senkronize oynatmayı başlatmak için bir video seçin";
+"player.sdrToHdr.title" = "SDR'den HDR'ye";
+"player.sdrToHdr.off" = "Kapalı";
+"player.sdrToHdr.natural" = "Doğal";
+"player.sdrToHdr.cinema" = "Sinema";
+"player.sdrToHdr.vivid" = "Canlı";
+"player.superFrame.title" = "Süper Kare";
+"player.superFrame.off" = "Kapalı";
+"player.superFrame.low" = "Akıcı";
+"player.superFrame.medium" = "Standart";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "Mevcut GPU veya sıcaklık durumunda kullanılamaz";
+"player.enhancement.section" = "Görüntü İyileştirme";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Ayrıntılı İstatistik HUD";
+"player.statsHud.title" = "İşleme Telemetrisi";
+"player.statsHud.section.display" = "Ekran ve FPS";
+"player.statsHud.section.itm" = "SDR'den HDR'ye (ITM v2)";
+"player.statsHud.section.superFrame" = "Süper Kare (MCFI)";
+"player.statsHud.section.playback" = "Çözme ve İşlem Hattı";
+"player.statsHud.status.active" = "AKTİF";
+"player.statsHud.status.bypassed" = "ATLANDI";
+"player.statsHud.status.off" = "KAPALI";

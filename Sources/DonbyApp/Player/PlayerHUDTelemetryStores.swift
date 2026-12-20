@@ -2,6 +2,7 @@ import SwiftUI
 import Foundation
 import DonbyCore
 import DonbyKernelC
+import DonbyMetalRenderer
 
 /// Narrow 4Hz timeline clock store observed only by `PlayerTimelineClockSectionView`.
 @MainActor
@@ -142,6 +143,9 @@ final class PlayerTelemetryBox {
     let mediaStats = PlayerMediaStatsStore()
     let previewEngine = PlayerTimelinePreviewEngine()
     let legacyTelemetry = PlayerHUDTelemetry()
+    /// Zero-cost when `isTelemetryEnabled == false`. Only the Detailed Stats HUD
+    /// overlay toggles this on, and only while it is mounted.
+    let metalTelemetryBridge = DKMetalTelemetryBridge()
 
     private var cachedAudioSnapshotKey: PlayerAudioTrackSnapshotKey?
     private var cachedAudioOptions: [PlayerAudioTrackOption] = []
@@ -278,5 +282,81 @@ enum PlayerMediaSpecFormatter {
             return String(format: "%.1fmbps", Double(br) / 1_000_000.0)
         }
         return nil
+    }
+}
+
+/// Backing store for `PlayerDetailedStatsHUDOverlayView`. Deliberately NOT observed by
+/// `PlayerView` itself -- the overlay view owns this via `@StateObject` and polls it on
+/// its own isolated 300ms timer, only while mounted and only while
+/// `AppState.showDetailedStatsHUD == true`. Every published value is a direct passthrough
+/// of `DKRenderTelemetrySnapshot` / `DKRuntimeStats`; the only logic here is deriving
+/// honest display text (never claiming active when bypassed, never presenting a
+/// fallback value as if it were live).
+@MainActor
+final class PlayerDetailedStatsHUDStore: ObservableObject {
+    @Published private(set) var renderSnapshot: DKRenderTelemetrySnapshot = .empty
+    @Published private(set) var videoCodec: String = ""
+    @Published private(set) var audioCodec: String = ""
+    @Published private(set) var hwDecode: Bool = false
+    @Published private(set) var bitrateMbps: Double = 0
+    @Published private(set) var bufferedAheadSec: Double = 0
+    @Published private(set) var wireSpeedMBs: Double = 0
+    @Published private(set) var playbackRate: Double = 1.0
+
+    func refresh(from telemetryBox: PlayerTelemetryBox, wireSpeed: PlayerWireSpeedStore? = nil) {
+        renderSnapshot = telemetryBox.metalTelemetryBridge.snapshot()
+        let stats = telemetryBox.kernelStats
+        videoCodec = PlayerView.cString(from: stats.video_codec)
+        audioCodec = PlayerView.cString(from: stats.audio_codec)
+        hwDecode = stats.is_hw_accelerated
+        bitrateMbps = stats.video_bitrate_mbps
+        bufferedAheadSec = telemetryBox.bufferedAheadSeconds
+        wireSpeedMBs = wireSpeed?.displayDownloadSpeedMBs ?? telemetryBox.displayDownloadSpeedMBs
+    }
+
+    var itmDisplayActive: Bool {
+        renderSnapshot.itmActuallyExecuted && renderSnapshot.itmBypassReason == nil
+    }
+
+    var itmStatusText: String {
+        if let reason = renderSnapshot.itmBypassReason {
+            return "\(L10n.t("player.statsHud.status.bypassed", "BYPASSED")) (\(reason.rawValue))"
+        }
+        return itmDisplayActive ? L10n.t("player.statsHud.status.active", "ACTIVE") : L10n.t("player.statsHud.status.off", "OFF")
+    }
+
+    var superFrameDisplayActive: Bool {
+        renderSnapshot.superFrameActuallyActive && renderSnapshot.superFrameBypassReason == nil
+    }
+
+    var superFrameStatusText: String {
+        if let reason = renderSnapshot.superFrameBypassReason {
+            return "\(L10n.t("player.statsHud.status.bypassed", "BYPASSED")) (\(reason.rawValue))"
+        }
+        return superFrameDisplayActive ? L10n.t("player.statsHud.status.active", "ACTIVE") : L10n.t("player.statsHud.status.off", "OFF")
+    }
+
+    /// Never prints a fallback/neutral reading as if it were live -- switches directly
+    /// on the snapshot producer's enum, no re-derivation from render-path heuristics.
+    var sceneLuminanceLabel: String {
+        switch renderSnapshot.sceneLuminance {
+        case .live(let logAvg, let peak, let dispatchCount):
+            return String(format: "Live logAvg:%.2f peak:%.2f (%llu dispatches)", logAvg, peak, dispatchCount)
+        case .livePendingReadback(let dispatchCount):
+            return "Live (pending readback, \(dispatchCount) dispatches)"
+        case .neutralFallback:
+            return "Neutral fallback (0.18/1.0)"
+        case .notApplicable:
+            return "N/A"
+        }
+    }
+
+    var edrHeadroomLabel: String {
+        renderSnapshot.wantsEDR ? String(format: "%.2fx", renderSnapshot.edrHeadroom) : "1.00x (SDR)"
+    }
+
+    var overallHealthColor: Color {
+        if itmDisplayActive || superFrameDisplayActive { return .green }
+        return .white.opacity(0.4)
     }
 }

@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Episodes Watched";
 "trakt.settings.title.051" = "Continue Watching";
 "trakt.settings.toast.004" = "Disconnected from Trakt";
+"trakt.settings.toast.042" = "Disconnected, but remote revocation failed. Please remove Donby on Trakt's Connected Apps page.";
+"trakt.settings.label.043" = "Trakt authorization expired. Please sign in again.";
+"trakt.settings.label.044" = "Manage Connected Apps";
 "trakt.settings.toast.030" = "Activation code %@ copied";
 "trakt.sync.text.001" = "The sign-in proxy didn't return a valid Client ID. Try again later.";
 "trakt.sync.text.002" = "Enter a Trakt Client ID and Client Secret first";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Playback controls and buffering follow Jellyfin SyncPlay server rules.";
 "watchparty.entry.find_match" = "Match Video";
 "watchparty.entry.waiting_host_media" = "Pick a video to start synced playback";
+"player.sdrToHdr.title" = "SDR to HDR";
+"player.sdrToHdr.off" = "Off";
+"player.sdrToHdr.natural" = "Natural";
+"player.sdrToHdr.cinema" = "Cinema";
+"player.sdrToHdr.vivid" = "Vivid";
+"player.superFrame.title" = "Super Frame";
+"player.superFrame.off" = "Off";
+"player.superFrame.low" = "Smooth";
+"player.superFrame.medium" = "Standard";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "Unavailable on current GPU or thermal state";
+"player.enhancement.section" = "Picture Enhancement";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Detailed Stats HUD";
+"player.statsHud.title" = "Render Telemetry";
+"player.statsHud.section.display" = "Display & FPS";
+"player.statsHud.section.itm" = "SDR to HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Decode & Pipeline";
+"player.statsHud.status.active" = "ACTIVE";
+"player.statsHud.status.bypassed" = "BYPASSED";
+"player.statsHud.status.off" = "OFF";

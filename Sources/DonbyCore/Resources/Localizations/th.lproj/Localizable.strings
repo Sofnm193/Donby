@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "ซีรีส์ที่ดูแล้ว";
 "trakt.settings.title.051" = "ดูต่อ";
 "trakt.settings.toast.004" = "ตัดการเชื่อมต่อ Trakt แล้ว";
+"trakt.settings.toast.042" = "ตัดการเชื่อมต่อแล้ว แต่การเพิกถอนระยะไกลล้มเหลว โปรดลบ Donby ด้วยตนเองที่หน้าแอปที่เชื่อมต่อของ Trakt";
+"trakt.settings.label.043" = "การอนุญาต Trakt หมดอายุแล้ว โปรดเข้าสู่ระบบอีกครั้ง";
+"trakt.settings.label.044" = "จัดการแอปที่เชื่อมต่อ";
 "trakt.settings.toast.030" = "คัดลอกรหัสเปิดใช้งาน %@ แล้ว";
 "trakt.sync.text.001" = "พร็อกซีลงชื่อเข้าใช้ไม่ได้ส่ง Client ID ที่ถูกต้อง โปรดลองอีกครั้งในภายหลัง";
 "trakt.sync.text.002" = "โปรดกรอก Trakt Client ID และ Client Secret ก่อน";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "การควบคุมการเล่นและการบัฟเฟอร์เป็นไปตามกฎของเซิร์ฟเวอร์ Jellyfin SyncPlay";
 "watchparty.entry.find_match" = "จับคู่วิดีโอ";
 "watchparty.entry.waiting_host_media" = "เลือกวิดีโอเพื่อเริ่มเล่นแบบซิงค์";
+"player.sdrToHdr.title" = "แปลง SDR เป็น HDR";
+"player.sdrToHdr.off" = "ปิด";
+"player.sdrToHdr.natural" = "ธรรมชาติ";
+"player.sdrToHdr.cinema" = "โรงภาพยนตร์";
+"player.sdrToHdr.vivid" = "สดใส";
+"player.superFrame.title" = "แทรกเฟรม";
+"player.superFrame.off" = "ปิด";
+"player.superFrame.low" = "นุ่มนวล";
+"player.superFrame.medium" = "มาตรฐาน";
+"player.superFrame.high" = "สูงสุด";
+"player.superFrame.unavailable" = "ไม่พร้อมใช้งานบน GPU หรือสถานะความร้อนปัจจุบัน";
+"player.enhancement.section" = "ปรับปรุงภาพ";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "HUD สถิติโดยละเอียด";
+"player.statsHud.title" = "การวัดผลการเรนเดอร์";
+"player.statsHud.section.display" = "จอแสดงผลและ FPS";
+"player.statsHud.section.itm" = "SDR เป็น HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "ซูเปอร์เฟรม (MCFI)";
+"player.statsHud.section.playback" = "การถอดรหัสและไปป์ไลน์";
+"player.statsHud.status.active" = "ทำงานอยู่";
+"player.statsHud.status.bypassed" = "ถูกข้าม";
+"player.statsHud.status.off" = "ปิด";

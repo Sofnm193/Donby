@@ -226,7 +226,7 @@ struct SidebarRowBackground: View {
                 } else {
                     shape
                         .fill(isMonochromeTheme
-                              ? (isLightMode ? Color(white: 0.12) : Color.white.opacity(0.20))
+                              ? (isLightMode ? Color(white: 0.18) : Color.white.opacity(0.20))
                               : accentColor)
                         .shadow(
                             color: isLifted

@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Koʻrilgan seriallar";
 "trakt.settings.title.051" = "Tomoshani davom ettirish";
 "trakt.settings.toast.004" = "Trakt ulanishi uzildi";
+"trakt.settings.toast.042" = "Uzildi, lekin masofaviy bekor qilish amalga oshmadi. Trakt ulangan ilovalar sahifasidan Donby ni qo'lda olib tashlang.";
+"trakt.settings.label.043" = "Trakt avtorizatsiyasi muddati tugadi. Qayta kiring.";
+"trakt.settings.label.044" = "Ulangan ilovalarni boshqarish";
 "trakt.settings.toast.030" = "Faollashtirish kodi nusxalandi: %@";
 "trakt.sync.text.001" = "Kirish proksisi yaroqli Client ID qaytarmadi, birozdan soʻng qayta urining";
 "trakt.sync.text.002" = "Avval Trakt Client ID va Client Secret kiriting";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Ijro boshqaruvi va yuklanish Jellyfin SyncPlay server qoidalariga amal qiladi.";
 "watchparty.entry.find_match" = "Videoni moslashtirish";
 "watchparty.entry.waiting_host_media" = "Sinxronlashgan ijroni boshlash uchun video tanlang";
+"player.sdrToHdr.title" = "SDR dan HDR ga";
+"player.sdrToHdr.off" = "O'chiq";
+"player.sdrToHdr.natural" = "Tabiiy";
+"player.sdrToHdr.cinema" = "Kino";
+"player.sdrToHdr.vivid" = "Yorqin";
+"player.superFrame.title" = "Super Kadr";
+"player.superFrame.off" = "O'chiq";
+"player.superFrame.low" = "Silliq";
+"player.superFrame.medium" = "Standart";
+"player.superFrame.high" = "Ultra";
+"player.superFrame.unavailable" = "Joriy GPU yoki harorat holatida mavjud emas";
+"player.enhancement.section" = "Tasvirni yaxshilash";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Batafsil statistika HUD";
+"player.statsHud.title" = "Render telemetriyasi";
+"player.statsHud.section.display" = "Ekran va FPS";
+"player.statsHud.section.itm" = "SDR dan HDR ga (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Dekodlash va quvur";
+"player.statsHud.status.active" = "FAOL";
+"player.statsHud.status.bypassed" = "CHETLAB O'TILDI";
+"player.statsHud.status.off" = "O'CHIQ";

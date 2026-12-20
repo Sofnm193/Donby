@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Қисмҳои тамошошуда";
 "trakt.settings.title.051" = "Идомаи тамошо";
 "trakt.settings.toast.004" = "Пайваст бо Trakt қатъ шуд";
+"trakt.settings.toast.042" = "Қатъ карда шуд, аммо бекоркунии дурдаст ноком шуд. Donby-ро дастӣ аз саҳифаи барномаҳои пайвастшудаи Trakt хориҷ кунед.";
+"trakt.settings.label.043" = "Иҷозати Trakt ба охир расид. Лутфан дубора ворид шавед.";
+"trakt.settings.label.044" = "Идоракунии барномаҳои пайвастшуда";
 "trakt.settings.toast.030" = "Рамзи фаъолсозӣ нусхабардорӣ шуд: %@";
 "trakt.sync.text.001" = "Прокси воридшавӣ Client ID-и дуруст надод, баъдтар такрор кунед";
 "trakt.sync.text.002" = "Аввал Client ID ва Client Secret-и Trakt-ро ворид кунед";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Идоракунии пахш ва боргузорӣ аз қоидаҳои сервери Jellyfin SyncPlay пайравӣ мекунанд.";
 "watchparty.entry.find_match" = "Видеоро мувофиқ кунед";
 "watchparty.entry.waiting_host_media" = "Барои оғози пахши ҳамоҳангшуда видеоро интихоб кунед";
+"player.sdrToHdr.title" = "SDR ба HDR";
+"player.sdrToHdr.off" = "Хомӯш";
+"player.sdrToHdr.natural" = "Табиӣ";
+"player.sdrToHdr.cinema" = "Кино";
+"player.sdrToHdr.vivid" = "Равшан";
+"player.superFrame.title" = "Суперкадр";
+"player.superFrame.off" = "Хомӯш";
+"player.superFrame.low" = "Нарм";
+"player.superFrame.medium" = "Стандартӣ";
+"player.superFrame.high" = "Ултра";
+"player.superFrame.unavailable" = "Дар GPU ё ҳолати ҳароратии кунунӣ дастнорас аст";
+"player.enhancement.section" = "Беҳсозии тасвир";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "HUD-и омори муфассал";
+"player.statsHud.title" = "Телеметрияи рендеринг";
+"player.statsHud.section.display" = "Экран ва FPS";
+"player.statsHud.section.itm" = "SDR ба HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Супер кадр (MCFI)";
+"player.statsHud.section.playback" = "Декодкунӣ ва лӯла";
+"player.statsHud.status.active" = "ФАЪОЛ";
+"player.statsHud.status.bypassed" = "ГУЗАШТА ШУД";
+"player.statsHud.status.off" = "ХОМӮШ";

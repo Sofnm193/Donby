@@ -71,10 +71,11 @@ public actor TraktClient {
     public static let shared = TraktClient()
 
     private let session: URLSession
-    private let credentialStore: TraktCredentialStore
+    let credentialStore: TraktCredentialStore
     private let baseURL: URL
-    private let defaultProxyBaseURL: URL
-    private let snapshotFileURL: URL
+    let defaultProxyBaseURL: URL
+    let authBaseURL: URL
+    let snapshotFileURL: URL
     private var searchCache: [String: TraktMediaIDs] = [:]
     private var inFlightRefreshTask: Task<TraktAuthCredentials, Error>?
 
@@ -83,6 +84,7 @@ public actor TraktClient {
         credentialStore: TraktCredentialStore = .shared,
         baseURL: URL = URL(string: "https://api.trakt.tv")!,
         defaultProxyBaseURL: URL = URL(string: TraktOAuthDefaults.defaultProxyBaseURL)!,
+        authBaseURL: URL = URL(string: "https://auth.trakt.tv")!,
         snapshotFileURL: URL? = nil
     ) {
         if let session {
@@ -96,6 +98,7 @@ public actor TraktClient {
         self.credentialStore = credentialStore
         self.baseURL = baseURL
         self.defaultProxyBaseURL = defaultProxyBaseURL
+        self.authBaseURL = authBaseURL
         self.snapshotFileURL = snapshotFileURL ?? DonbyStoragePaths.applicationSupportDirectoryURL
             .appendingPathComponent("Donby", isDirectory: true)
             .appendingPathComponent("trakt_sync_snapshot.json")
@@ -138,7 +141,8 @@ public actor TraktClient {
             method: "POST",
             clientId: trimmedId,
             accessToken: nil,
-            jsonBody: body
+            jsonBody: body,
+            baseURLOverride: authBaseURL
         )
         guard (200...299).contains(status) else {
             throw mapHTTPError(status: status, data: data)
@@ -169,7 +173,8 @@ public actor TraktClient {
             method: "POST",
             clientId: trimmedId,
             accessToken: nil,
-            jsonBody: body
+            jsonBody: body,
+            baseURLOverride: authBaseURL
         )
         switch status {
         case 200:
@@ -194,12 +199,23 @@ public actor TraktClient {
         }
     }
 
-    public func refreshAccessTokenIfNeeded(force: Bool = false) async throws -> TraktAuthCredentials {
+    public func refreshAccessTokenIfNeeded(force: Bool = false, failedAccessToken: String? = nil) async throws -> TraktAuthCredentials {
         let current = credentialStore.load()
         if current.authMode == .custom && !current.hasAppCredentials {
             throw TraktClientError.missingAppCredentials
         }
         guard current.isAuthorized else { throw TraktClientError.notAuthorized }
+
+        // Stampede guard: another concurrent 401 (e.g. pullSyncSnapshot's 4 parallel `async let`
+        // calls) already refreshed in the meantime. Trakt refresh tokens are single-use, so
+        // retrying here would invalidate the token the other task just obtained.
+        if let failedAccessToken,
+           !current.accessToken.isEmpty,
+           current.accessToken != failedAccessToken,
+           !current.isAccessTokenExpired() {
+            return current
+        }
+
         if !force && !current.isAccessTokenExpired() {
             return current
         }
@@ -234,16 +250,20 @@ public actor TraktClient {
                     method: "POST",
                     clientId: current.clientId,
                     accessToken: nil,
-                    jsonBody: body
+                    jsonBody: body,
+                    baseURLOverride: self.authBaseURL
                 )
             }
             guard status == 200 else {
+                let redacted = PlaybackDiagnosticsRedactor.redact(String(data: data.prefix(240), encoding: .utf8) ?? "")
+                DonbyLogger.shared.log("Trakt Access Token 刷新失败 (HTTP \(status)): \(redacted)", level: .warning, subsystem: "Trakt")
                 if status == 400 || status == 401 {
                     throw TraktClientError.unauthorized
                 }
                 throw self.mapHTTPError(status: status, data: data)
             }
             guard let token = try? JSONDecoder().decode(TraktTokenResponse.self, from: data) else {
+                DonbyLogger.shared.log("Trakt Access Token 刷新响应解析失败", level: .warning, subsystem: "Trakt")
                 throw TraktClientError.invalidResponse
             }
             var updated = self.credentialStore.load()
@@ -252,7 +272,9 @@ public actor TraktClient {
                 updated.clientId = returnedClientId
             }
             updated.accessToken = token.accessToken
-            updated.refreshToken = token.refreshToken
+            if !token.refreshToken.isEmpty {
+                updated.refreshToken = token.refreshToken
+            }
             updated.tokenCreatedAt = Date(timeIntervalSince1970: token.createdAt)
             updated.expiresIn = token.expiresIn
             _ = self.credentialStore.save(updated)
@@ -263,36 +285,6 @@ public actor TraktClient {
         inFlightRefreshTask = task
         defer { inFlightRefreshTask = nil }
         return try await task.value
-    }
-
-    public func revokeAndDisconnect() async {
-        let current = credentialStore.load()
-        if current.isAuthorized {
-            if current.authMode == .proxy {
-                let proxyBase = current.resolvedProxyBaseURL ?? defaultProxyBaseURL
-                _ = try? await rawProxyJSONRequest(
-                    baseURL: proxyBase,
-                    path: "/oauth/revoke",
-                    jsonBody: ["token": current.accessToken]
-                )
-            } else {
-                let body: [String: Any] = [
-                    "token": current.accessToken,
-                    "client_id": current.clientId,
-                    "client_secret": current.clientSecret
-                ]
-                _ = try? await rawJSONRequest(
-                    path: "/oauth/revoke",
-                    method: "POST",
-                    clientId: current.clientId,
-                    accessToken: nil,
-                    jsonBody: body
-                )
-            }
-        }
-        _ = credentialStore.clearTokensKeepingAppCredentials()
-        try? FileManager.default.removeItem(at: snapshotFileURL)
-        DonbyLogger.shared.log("已断开 Trakt 账号连接", level: .info, subsystem: "Trakt")
     }
 
     public func fetchUserProfile() async throws -> TraktUserProfile {
@@ -572,7 +564,7 @@ public actor TraktClient {
             jsonBody: jsonBody
         )
         if status == 401 && !didRetryAuth && creds.canRefresh {
-            _ = try await refreshAccessTokenIfNeeded(force: true)
+            _ = try await refreshAccessTokenIfNeeded(force: true, failedAccessToken: creds.accessToken)
             return try await authorizedRequest(path: path, method: method, jsonBody: jsonBody, didRetryAuth: true)
         }
         if status == 401 {
@@ -584,14 +576,15 @@ public actor TraktClient {
         return data
     }
 
-    private func rawJSONRequest(
+    func rawJSONRequest(
         path: String,
         method: String,
         clientId: String,
         accessToken: String?,
-        jsonBody: [String: Any]?
+        jsonBody: [String: Any]?,
+        baseURLOverride: URL? = nil
     ) async throws -> (Data, Int) {
-        guard let url = URL(string: path, relativeTo: baseURL) else {
+        guard let url = URL(string: path, relativeTo: baseURLOverride ?? baseURL) else {
             throw TraktClientError.invalidResponse
         }
         var request = URLRequest(url: url)
@@ -620,7 +613,7 @@ public actor TraktClient {
         }
     }
 
-    private func rawProxyJSONRequest(
+    func rawProxyJSONRequest(
         baseURL: URL,
         path: String,
         jsonBody: [String: Any]

@@ -241,6 +241,7 @@ public final class AppState: ObservableObject {
     @AppStorage("donby.showRatingBadge") public var showRatingBadge: Bool = true
     @AppStorage("donby.controlBarStyle") public var controlBarStyleRaw: String = ControlBarPositionStyle.float.rawValue
     @AppStorage("donby.showRemainingTime") public var showRemainingTime: Bool = false
+    @AppStorage("donby.detailedStatsHUD.v1") public var showDetailedStatsHUD: Bool = false
     @AppStorage("donby.defaultPlaySpeed") public var defaultPlaySpeed: Double = 1.0
     @AppStorage("donby.opSeconds") public var opSeconds: Int = 90
     @AppStorage("donby.edSeconds") public var edSeconds: Int = 90

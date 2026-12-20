@@ -11,7 +11,7 @@ public struct ServerListView: View {
     @State private var isRefreshingAllServers: Bool = false
 
     private let columns = [
-        GridItem(.adaptive(minimum: 230, maximum: 256), spacing: 18)
+        GridItem(.adaptive(minimum: 240, maximum: .infinity), spacing: 18)
     ]
 
     public init() {}
@@ -146,7 +146,7 @@ public struct ServerListView: View {
                 }
             }
             .padding(.horizontal, 24)
-            .frame(height: 54)
+            .frame(height: 52, alignment: .center)
 
             ScrollView {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
@@ -190,12 +190,16 @@ private struct AddServerDashedCard: View {
             .frame(height: 132)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(isHovered ? (appState.isLightMode ? Color.black.opacity(0.025) : Color.white.opacity(0.045)) : Color.clear)
+                    .fill(
+                        isHovered
+                            ? (appState.isLightMode ? Color.black.opacity(0.045) : Color.white.opacity(0.06))
+                            : (appState.isLightMode ? Color.black.opacity(0.018) : Color.white.opacity(0.025))
+                    )
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
-                        isHovered ? DonbyGlassPalette.separator(isLight: appState.isLightMode).opacity(1.6) : DonbyGlassPalette.separator(isLight: appState.isLightMode),
+                        isHovered ? DonbyGlassPalette.separator(isLight: appState.isLightMode).opacity(1.6) : DonbyGlassPalette.separator(isLight: appState.isLightMode).opacity(1.2),
                         style: StrokeStyle(lineWidth: 1.0, dash: [5, 5])
                     )
             )
@@ -279,7 +283,7 @@ public struct ServerCardView: View {
                                 }
                             }
 
-                            if !isUnconfigured, server.type == .uhdNative {
+                            if !isUnconfigured {
                                 let uhdUser = server.username.trimmingCharacters(in: .whitespacesAndNewlines)
                                 if !uhdUser.isEmpty {
                                     HStack(spacing: 4) {
@@ -339,6 +343,12 @@ public struct ServerCardView: View {
                             }
                             .foregroundStyle(DonbyGlassPalette.secondaryText(isLight: appState.isLightMode))
                             .padding(.bottom, 7)
+                        } else {
+                            Text("\u{2014}")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(DonbyGlassPalette.secondaryText(isLight: appState.isLightMode).opacity(0.5))
+                                .lineLimit(1)
+                                .padding(.bottom, 7)
                         }
                     }
 

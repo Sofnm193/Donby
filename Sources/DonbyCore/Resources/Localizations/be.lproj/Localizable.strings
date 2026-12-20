@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Прагледжаныя серыялы";
 "trakt.settings.title.051" = "Працягнуць прагляд";
 "trakt.settings.toast.004" = "Trakt адключаны";
+"trakt.settings.toast.042" = "Адключана, але аддаленае адкліканне не ўдалося. Выдаліце Donby уручную на старонцы падключаных праграм Trakt.";
+"trakt.settings.label.043" = "Аўтарызацыя Trakt скончылася. Увайдзіце зноў.";
+"trakt.settings.label.044" = "Кіраваць падключанымі праграмамі";
 "trakt.settings.toast.030" = "Код актывацыі %@ скапіраваны";
 "trakt.sync.text.001" = "Проксі ўваходу не вярнуў Client ID, паўтарыце пазней";
 "trakt.sync.text.002" = "Спачатку ўвядзіце Trakt Client ID і Client Secret";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Кіраванне прайграваннем і буферызацыя падпарадкоўваюцца правілам сервера Jellyfin SyncPlay.";
 "watchparty.entry.find_match" = "Супаставіць відэа";
 "watchparty.entry.waiting_host_media" = "Выберыце відэа, каб пачаць сінхроннае прайграванне";
+"player.sdrToHdr.title" = "SDR у HDR";
+"player.sdrToHdr.off" = "Выкл.";
+"player.sdrToHdr.natural" = "Натуральны";
+"player.sdrToHdr.cinema" = "Кіно";
+"player.sdrToHdr.vivid" = "Яркі";
+"player.superFrame.title" = "Суперкадр";
+"player.superFrame.off" = "Выкл.";
+"player.superFrame.low" = "Плыўны";
+"player.superFrame.medium" = "Стандарт";
+"player.superFrame.high" = "Ультра";
+"player.superFrame.unavailable" = "Недаступна для бягучай GPU або тэмпературы";
+"player.enhancement.section" = "Паляпшэнне выявы";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "HUD падрабязнай статыстыкі";
+"player.statsHud.title" = "Тэлеметрыя рэндэрынгу";
+"player.statsHud.section.display" = "Экран і FPS";
+"player.statsHud.section.itm" = "SDR у HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "Super Frame (MCFI)";
+"player.statsHud.section.playback" = "Дэкадаванне і канвеер";
+"player.statsHud.status.active" = "АКТЫЎНА";
+"player.statsHud.status.bypassed" = "АБЫЙДЗЕНА";
+"player.statsHud.status.off" = "ВЫКЛ";

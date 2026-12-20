@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "視聴済みのシリーズ";
 "trakt.settings.title.051" = "視聴を続ける";
 "trakt.settings.toast.004" = "Trakt との接続を解除しました";
+"trakt.settings.toast.042" = "切断されましたが、リモート取り消しに失敗しました。Trakt の連携アプリページで Donby を手動削除してください。";
+"trakt.settings.label.043" = "Trakt の認証が期限切れです。再度サインインしてください。";
+"trakt.settings.label.044" = "連携アプリを管理";
 "trakt.settings.toast.030" = "アクティベーションコード %@ をコピーしました";
 "trakt.sync.text.001" = "ログインプロキシから有効な Client ID が返されませんでした。しばらくしてから再試行してください";
 "trakt.sync.text.002" = "先に Trakt の Client ID と Client Secret を入力してください";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "再生コントロールとバッファリングは Jellyfin SyncPlay サーバーのルールに従います。";
 "watchparty.entry.find_match" = "動画をマッチ";
 "watchparty.entry.waiting_host_media" = "同期再生を始める動画を選んでください";
+"player.sdrToHdr.title" = "SDR→HDR変換";
+"player.sdrToHdr.off" = "オフ";
+"player.sdrToHdr.natural" = "ナチュラル";
+"player.sdrToHdr.cinema" = "シネマ";
+"player.sdrToHdr.vivid" = "ビビッド";
+"player.superFrame.title" = "フレーム補間";
+"player.superFrame.off" = "オフ";
+"player.superFrame.low" = "スムーズ";
+"player.superFrame.medium" = "標準";
+"player.superFrame.high" = "ウルトラ";
+"player.superFrame.unavailable" = "現在のGPUまたは温度状態では利用できません";
+"player.enhancement.section" = "画質強化";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "詳細統計HUD";
+"player.statsHud.title" = "レンダリング統計";
+"player.statsHud.section.display" = "表示とFPS";
+"player.statsHud.section.itm" = "SDRからHDR (ITM v2)";
+"player.statsHud.section.superFrame" = "スーパーフレーム (MCFI)";
+"player.statsHud.section.playback" = "デコードとパイプライン";
+"player.statsHud.status.active" = "有効";
+"player.statsHud.status.bypassed" = "バイパス中";
+"player.statsHud.status.off" = "オフ";

@@ -124,6 +124,8 @@ extension DKMetalLayerView {
         guard let cmd = queue.makeCommandBuffer(),
               let enc = cmd.makeRenderCommandEncoder(descriptor: passDesc) else { return nil }
 
+        var neutralStats = DKSceneLuminanceStats()
+
         if pf == kCVPixelFormatType_32BGRA || pf == 0x42475241 {
             guard let bgraPipe = ctx.bgraPipeline else { enc.endEncoding(); return nil }
             var bgraRef: CVMetalTexture?
@@ -143,6 +145,7 @@ extension DKMetalLayerView {
             enc.setVertexBytes(&vu, length: MemoryLayout<DKVertexUniforms>.stride, index: 0)
             enc.setFragmentTexture(bgraTex, index: 0)
             enc.setFragmentBytes(&tm, length: MemoryLayout<DKToneMapConstants>.stride, index: 1)
+            enc.setFragmentBytes(&neutralStats, length: MemoryLayout<DKSceneLuminanceStats>.stride, index: 2)
             enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         } else {
             let is10Bit = isTenBitBiPlanar(pf)
@@ -177,6 +180,7 @@ extension DKMetalLayerView {
             enc.setFragmentTexture(uvTex, index: 1)
             enc.setFragmentBytes(&uniforms, length: MemoryLayout<DKGpuColorUniforms>.stride, index: 0)
             enc.setFragmentBytes(&tm, length: MemoryLayout<DKToneMapConstants>.stride, index: 1)
+            enc.setFragmentBytes(&neutralStats, length: MemoryLayout<DKSceneLuminanceStats>.stride, index: 2)
             enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
 

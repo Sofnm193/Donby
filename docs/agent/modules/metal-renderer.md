@@ -1,11 +1,23 @@
 # Module Map: Metal EDR Video Renderer (`DonbyMetalRenderer`)
 
-> Last synced: `v2.2.0`. Load this doc for CVDisplayLink presentation, Metal shaders, HDR10/Dolby Vision EDR tone mapping, discrete/dual-GPU display routing, GPU snapshots, first-frame callbacks, and subtitle overlay rendering.
+> Last synced: `v2.2.39`. Load this doc for CVDisplayLink presentation, Metal shaders, HDR10/Dolby Vision EDR tone mapping, adaptive SDR-to-HDR ITM v2, Super Frame optical-flow MCFI interpolation, discrete/dual-GPU display routing, GPU snapshots, first-frame callbacks, and subtitle overlay rendering.
 
 ## 1. File Inventory & Core Symbols
 - `Sources/DonbyMetalRenderer/DKVideoColorOverride.swift`
-  - `DKVideoColorOverride` — session-level 4-stage color pipeline override (`DynamicRangeTarget`, `DynamicRangeBoost`, `ColorMode`, `TextureMode`, `TextureStrength`, `.default`).
-  - `DKToneMapConstants` — 64-byte fragment constant buffer (`[[buffer(1)]]`) matching `DKToneMapConstantsMSL`, computing stage-1 BT.2390 tone-mapping parameters (including Profile 5 static 1000-nit HDR10 lock and forced-SDR `1.0x` headroom clamp) alongside stages 2-4 controls, `frameSeed`, and `viewportSize`.
+  - `DKVideoColorOverride` — session-level 4-stage color pipeline override (`DynamicRangeTarget`, `DynamicRangeBoost`, `SDRToHDRPreset`, `ColorMode`, `TextureMode`, `TextureStrength`, `.default`), plus renderer-local `DKSuperFrameMode` (`off`, `smooth`, `auto`, `ultra`) and 16-byte `DKSceneLuminanceStats`.
+  - `DKToneMapConstants` — 64-byte fragment constant buffer (`[[buffer(1)]]`) matching `DKToneMapConstantsMSL` (with `chromaKnee` and `skinProtection` in former padding slots), enforcing `sourceAlreadyHDR` double-boost guards alongside stages 1-4 controls, `frameSeed`, and `viewportSize`.
+- `Sources/DonbyMetalRenderer/DKSceneLuminanceAnalyzer.swift`
+  - `DKSceneLuminanceAnalyzer` — zero-CPU-stall 2-pass Metal compute scene-luminance analyzer (`dk_luma_downsample_64x36`, `dk_luma_reduce_ema` using threadgroup shared memory with zero `simdgroup` ops and `dispatchThreadgroups` Intel compatibility) computing temporally smoothed log-average key and peak luminance with >2-stop scene-cut snap for adaptive SDR-to-HDR ITM v2 (`[[buffer(2)]]`).
+- `Sources/DonbyMetalRenderer/DKSuperFrameShaders.swift`
+  - `DKSuperFrameUniforms` (32B), `DKSuperFrameSceneCutStats` (16B), and embedded MSL compute shaders (`sf_extract_luma`, `sf_downsample_64x36`, `sf_scenecut_detect`, `sf_estimate_flow`, `sf_smooth_flow`, `sf_synthesize_mcfi`) implementing Intel-safe diamond patch-SAD optical flow, forward-backward occlusion gating, scene-cut hard snap, and bidirectional halo-clamped MCFI synthesis in linear P3 `.rgba16Float`.
+- `Sources/DonbyMetalRenderer/DKSuperFrameCadence.swift`
+  - `DKSuperFrameCadence` — pure `Sendable` state machine (`idle`, `locking`, `locked`, `bypassed`) estimating median source frame duration snapped to standard cinema/broadcast rates, computing ProMotion 60/120Hz phase `alpha`, and auto-bypassing on pause, seek, abnormal rate, or high-FPS sources.
+- `Sources/DonbyMetalRenderer/DKSuperFrameEngine.swift`
+  - `DKSuperFrameCapability` (per-`device.registryID` `.mac2` + working-set capability cache) and `DKSuperFrameEngine` managing lazy `.private` 2-slot linear P3 history textures (zero `CVPixelBufferPool` retention), capped-resolution luma/flow/occlusion textures, scene-cut buffer, and full `reset()`/`teardown()` lifecycle.
+- `Sources/DonbyMetalRenderer/DKRenderTelemetrySnapshot.swift`
+  - `DKITMBypassReason` / `DKSuperFrameBypassReason` — explicit, `CaseIterable` reasons mirroring the real per-frame gate logic (`DKITMDecision`, `DKSuperFrameBypassDecision`) for why ITM v2 / Super Frame did not execute this frame/tick, including the confirmed `renderBGRA` bug (`renderPathUnsupported`: Super Frame silently inert for BGRA-format source buffers regardless of mode/capability).
+  - `DKSceneLuminanceTelemetry` — honest scene-luminance key state (`live`, `livePendingReadback`, `neutralFallback`, `notApplicable`) bound at the real fragment-pass decision point, never a config echo.
+  - `DKRenderTelemetrySnapshot` — lock-guarded, zero-fabrication per-frame/tick telemetry struct ("requested" vs. "actually executed/active" fields and bypass reasons never conflated) read via `Coordinator.telemetrySnapshot()` / `DKMetalTelemetryBridge.snapshot()`; `.empty` default never claims real work happened.
 - `Sources/DonbyMetalRenderer/DKMetalShadersAndPipeline.swift`
   - `DKVertexUniforms` — vertex scale, subtitle lift/nit parameters, and UV crop uniforms.
   - `DKSubtitleFragmentUniforms` (16-byte on `fragment_subtitle`) — subtitle EDR calibration uniforms preserving the 3088-byte `DKGpuColorUniformsMSL` layout.

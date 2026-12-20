@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "المسلسلات المُشاهَدة";
 "trakt.settings.title.051" = "متابعة المشاهدة";
 "trakt.settings.toast.004" = "تم قطع الاتصال بـ Trakt";
+"trakt.settings.toast.042" = "تم قطع الاتصال، لكن فشل الإلغاء عن بعد. يرجى إزالة Donby يدويا من صفحة التطبيقات المتصلة في Trakt.";
+"trakt.settings.label.043" = "انتهت صلاحية تفويض Trakt. يرجى تسجيل الدخول مرة أخرى.";
+"trakt.settings.label.044" = "إدارة التطبيقات المتصلة";
 "trakt.settings.toast.030" = "تم نسخ رمز التفعيل %@";
 "trakt.sync.text.001" = "لم يُرجع وكيل تسجيل الدخول Client ID صالحًا، أعد المحاولة لاحقًا";
 "trakt.sync.text.002" = "يُرجى إدخال Client ID و Client Secret الخاصين بـ Trakt أولًا";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "عناصر التحكم في التشغيل والتخزين المؤقت تتبع قواعد خادم Jellyfin SyncPlay.";
 "watchparty.entry.find_match" = "مطابقة الفيديو";
 "watchparty.entry.waiting_host_media" = "اختر فيديو لبدء التشغيل المتزامن";
+"player.sdrToHdr.title" = "تحويل SDR إلى HDR";
+"player.sdrToHdr.off" = "إيقاف";
+"player.sdrToHdr.natural" = "طبيعي";
+"player.sdrToHdr.cinema" = "سينمائي";
+"player.sdrToHdr.vivid" = "زاهي";
+"player.superFrame.title" = "الإطارات الفائقة";
+"player.superFrame.off" = "إيقاف";
+"player.superFrame.low" = "سلس";
+"player.superFrame.medium" = "قياسي";
+"player.superFrame.high" = "فائق";
+"player.superFrame.unavailable" = "غير متاح لبطاقة الرسوميات أو الحالة الحرارية الحالية";
+"player.enhancement.section" = "تحسين الصورة";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "واجهة الإحصاءات التفصيلية";
+"player.statsHud.title" = "قياسات العرض";
+"player.statsHud.section.display" = "الشاشة ومعدل الإطارات";
+"player.statsHud.section.itm" = "من SDR إلى HDR (ITM v2)";
+"player.statsHud.section.superFrame" = "الإطار الفائق (MCFI)";
+"player.statsHud.section.playback" = "فك الترميز وخط الأنابيب";
+"player.statsHud.status.active" = "نشط";
+"player.statsHud.status.bypassed" = "تم التجاوز";
+"player.statsHud.status.off" = "إيقاف";

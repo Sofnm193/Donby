@@ -1381,6 +1381,9 @@
 "trakt.settings.title.049" = "Көрүлгөн сериалдар";
 "trakt.settings.title.051" = "Көрүүнү улантуу";
 "trakt.settings.toast.004" = "Trakt байланышы ажыратылды";
+"trakt.settings.toast.042" = "Ажыратылды, бирок алыстан жокко чыгаруу ишке ашкан жок. Trakt туташкан колдонмолор барагынан Donby колдонмосун кол менен өчүрүңүз.";
+"trakt.settings.label.043" = "Trakt авторизациясынын мөөнөтү бүттү. Кайра кириңиз.";
+"trakt.settings.label.044" = "Туташкан колдонмолорду башкаруу";
 "trakt.settings.toast.030" = "Активдештирүү коду көчүрүлдү: %@";
 "trakt.sync.text.001" = "Кирүү проксиси жарактуу Client ID кайтарган жок, бир аздан кийин кайталаңыз";
 "trakt.sync.text.002" = "Адегенде Trakt Client ID жана Client Secret толтуруңуз";
@@ -1781,3 +1784,27 @@
 "watchparty.lobby.jellyfin_native_hint" = "Ойнотуу башкаруусу жана буферлөө Jellyfin SyncPlay сервер эрежелерине баш ийет.";
 "watchparty.entry.find_match" = "Видеону дал келтирүү";
 "watchparty.entry.waiting_host_media" = "Синхрондолгон ойнотууну баштоо үчүн видео тандаңыз";
+"player.sdrToHdr.title" = "SDRден HDRге";
+"player.sdrToHdr.off" = "Өчүк";
+"player.sdrToHdr.natural" = "Табигый";
+"player.sdrToHdr.cinema" = "Кино";
+"player.sdrToHdr.vivid" = "Ачык";
+"player.superFrame.title" = "Суперкадр";
+"player.superFrame.off" = "Өчүк";
+"player.superFrame.low" = "Жумшак";
+"player.superFrame.medium" = "Стандарт";
+"player.superFrame.high" = "Ультра";
+"player.superFrame.unavailable" = "Учурдагы GPU же ысуу абалында жеткиликсиз";
+"player.enhancement.section" = "Сүрөттү жакшыртуу";
+
+
+/* Detailed Stats HUD (player.statsHud.*) */
+"player.statsHud.toggle" = "Чоо-жайлуу статистика HUD";
+"player.statsHud.title" = "Рендеринг телеметриясы";
+"player.statsHud.section.display" = "Экран жана FPS";
+"player.statsHud.section.itm" = "SDRден HDRге (ITM v2)";
+"player.statsHud.section.superFrame" = "Супер кадр (MCFI)";
+"player.statsHud.section.playback" = "Декодтоо жана түтүк";
+"player.statsHud.status.active" = "ИШТЕП ЖАТАТ";
+"player.statsHud.status.bypassed" = "АЙЛАНЫП ӨТҮЛДҮ";
+"player.statsHud.status.off" = "ӨЧҮК";

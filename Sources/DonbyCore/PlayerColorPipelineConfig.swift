@@ -89,6 +89,36 @@ public enum PlayerTextureStrength: String, CaseIterable, Identifiable, Sendable,
     }
 }
 
+/// Session-scoped Super Frame (motion-compensated frame interpolation) intensity tier.
+/// Mirrors `PlayerDynamicRangeBoost`'s off/low/medium/high shape; stays pure Swift/renderer-side
+/// (`+FrameInterpolation.swift`) and never crosses into the frozen DK kernel ABI.
+public enum PlayerSuperFrameMode: UInt32, Sendable, Equatable, CaseIterable, Codable {
+    case off = 0
+    case low = 1
+    case medium = 2
+    case high = 3
+
+    /// Localization catalog key consumed by `L10n.t(_:_:)`.
+    public var localizationKey: String {
+        switch self {
+        case .off: return "player.superFrame.off"
+        case .low: return "player.superFrame.low"
+        case .medium: return "player.superFrame.medium"
+        case .high: return "player.superFrame.high"
+        }
+    }
+
+    /// Fallback Chinese title used when `localizationKey` has no catalog entry yet.
+    public var defaultChineseTitle: String {
+        switch self {
+        case .off: return "关闭"
+        case .low: return "柔和"
+        case .medium: return "标准"
+        case .high: return "极致"
+        }
+    }
+}
+
 /// In-memory player color management state scoped to the active playback window.
 /// Never persisted to UserDefaults; resets to default when the player closes.
 public struct PlayerColorPipelineState: Sendable, Equatable {
@@ -98,19 +128,23 @@ public struct PlayerColorPipelineState: Sendable, Equatable {
     public var textureMode: PlayerTextureMode
     /// Remembered internally even when `textureMode == .off`.
     public var textureStrength: PlayerTextureStrength
+    /// Session-only Super Frame tier; sanitized to `.off` when unsupported or no video track.
+    public var superFrameMode: PlayerSuperFrameMode
 
     public init(
         dynamicRange: PlayerDynamicRangeTarget = .auto,
         dynamicRangeBoost: PlayerDynamicRangeBoost = .off,
         colorMode: PlayerColorMode = .original,
         textureMode: PlayerTextureMode = .off,
-        textureStrength: PlayerTextureStrength = .medium
+        textureStrength: PlayerTextureStrength = .medium,
+        superFrameMode: PlayerSuperFrameMode = .off
     ) {
         self.dynamicRange = dynamicRange
         self.dynamicRangeBoost = dynamicRangeBoost
         self.colorMode = colorMode
         self.textureMode = textureMode
         self.textureStrength = textureStrength
+        self.superFrameMode = superFrameMode
     }
 
     /// True when all active pipeline stages match the unmodified master mapping.
@@ -120,6 +154,7 @@ public struct PlayerColorPipelineState: Sendable, Equatable {
             && dynamicRangeBoost == .off
             && colorMode == .original
             && textureMode == .off
+            && superFrameMode == .off
     }
 
     /// Resets all five state fields back to their initial defaults.
@@ -129,6 +164,7 @@ public struct PlayerColorPipelineState: Sendable, Equatable {
         colorMode = .original
         textureMode = .off
         textureStrength = .medium
+        superFrameMode = .off
     }
 
     /// Returns whether a dynamic range target is valid for the current video stream.
@@ -150,20 +186,26 @@ public struct PlayerColorPipelineState: Sendable, Equatable {
     /// Keeps state untouched until a decoded video track is ready (`hasVideoTrack == true`);
     /// once ready, falls back an unsupported `dynamicRange` target to `.auto` while
     /// preserving boost, color mode, texture mode, and remembered texture strength.
+    /// Independent of `hasVideoTrack`, `superFrameMode` is forced to `.off` whenever
+    /// `superFrameCapable` is false or there is no video track yet.
     public func sanitized(
         isDolbyVision: Bool,
         isHDR: Bool,
-        hasVideoTrack: Bool
+        hasVideoTrack: Bool,
+        superFrameCapable: Bool = true
     ) -> PlayerColorPipelineState {
-        guard hasVideoTrack else { return self }
+        var copy = self
+        if !superFrameCapable || !hasVideoTrack {
+            copy.superFrameMode = .off
+        }
+        guard hasVideoTrack else { return copy }
         guard !Self.isDynamicRangeTargetAvailable(
             dynamicRange,
             isDolbyVision: isDolbyVision,
             isHDR: isHDR
         ) else {
-            return self
+            return copy
         }
-        var copy = self
         copy.dynamicRange = .auto
         return copy
     }

@@ -205,6 +205,7 @@ public enum TraktOAuthDefaults {
     public static let callbackScheme = "donby"
     public static let callbackHost = "trakt"
     public static let callbackPath = "/callback"
+    public static let connectedAppsURL = "https://app.trakt.tv/settings/apps/connected"
 }
 
 public enum TraktAuthMode: String, Codable, Equatable, Sendable {
@@ -413,6 +414,41 @@ public struct TraktTokenResponse: Codable, Equatable, Sendable {
         self.scope = scope
         self.createdAt = createdAt
         self.clientId = clientId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.accessToken = try container.decode(String.self, forKey: .accessToken)
+        self.tokenType = try container.decodeIfPresent(String.self, forKey: .tokenType) ?? "Bearer"
+        self.expiresIn = try container.decodeIfPresent(TimeInterval.self, forKey: .expiresIn) ?? 0
+        self.refreshToken = try container.decodeIfPresent(String.self, forKey: .refreshToken) ?? ""
+        self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
+        self.createdAt = try container.decodeIfPresent(TimeInterval.self, forKey: .createdAt) ?? Date().timeIntervalSince1970
+        self.clientId = try container.decodeIfPresent(String.self, forKey: .clientId)
+    }
+}
+
+/// Outcome of a Trakt token-revocation attempt, surfaced to the UI so a failed remote
+/// revoke (orphaned Trakt-side "Connected App" grant) is never silently swallowed.
+public struct TraktRevokeResult: Equatable, Sendable {
+    public var attempted: Bool
+    public var remoteRevoked: Bool
+    public var refreshTokenRevoked: Bool
+    public var accessTokenRevoked: Bool
+    public var errorDescription: String?
+
+    public init(
+        attempted: Bool,
+        remoteRevoked: Bool,
+        refreshTokenRevoked: Bool = false,
+        accessTokenRevoked: Bool = false,
+        errorDescription: String? = nil
+    ) {
+        self.attempted = attempted
+        self.remoteRevoked = remoteRevoked
+        self.refreshTokenRevoked = refreshTokenRevoked
+        self.accessTokenRevoked = accessTokenRevoked
+        self.errorDescription = errorDescription
     }
 }
 
