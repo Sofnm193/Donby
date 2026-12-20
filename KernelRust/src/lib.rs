@@ -10,7 +10,6 @@ pub mod vad;
 mod audio;
 mod c_api;
 mod c_api_net;
-mod clock_probe;
 mod demux;
 mod lifecycle;
 mod player;

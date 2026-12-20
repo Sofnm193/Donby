@@ -44,7 +44,6 @@
   - `abi.rs` — `#[repr(C)]` ABI structs, `DKGpuColorUniforms::default_sdr()`, C-string helpers, `offset_of!` tests.
   - `ffi.rs` — `extern "C"` bindings + RAII `Drop` wrappers (`AvPacket`, `AvFrame`, `OwnedPixelBuffer`).
   - `clock.rs` — Monotonic ns clock helpers, `ClockState`, `SpeedTracker`.
-  - `clock_probe.rs` — Opt-in `DONBY_CLOCK_PROBE=1` master audio clock probe (`content_ratio` per second, read-only).
   - `dovi.rs` — `check_dovi_rpu_or_el` (`check_dovi_fel` & `pq_norm_to_nits` are `#[cfg(test)]`).
   - `vad.rs` — `VadAudioRing` (60s @ 16kHz mono 3:1 decimator).
   - `subtitle/` (8 submodules; see [subtitles.md](subtitles.md) for task routing):
