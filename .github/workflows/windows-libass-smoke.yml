@@ -1,0 +1,97 @@
+name: Windows libass Smoke Test (DirectWrite/GDI link + run)
+
+# Manual + PR-triggered smoke test formalizing the manual verification in
+# docs/agent/local/SPIKE5_LIBASS_WINDOWS_NOTES.md: builds libass (with the
+# DirectWrite and GDI font providers compiled in) via
+# scripts/build_libass_windows.ps1, then actually LINKS and RUNS a small
+# test program (scripts/windows_ci/test_libass_link.c) against it with MSVC.
+#
+# Scope, on purpose:
+#   - This is a real link+run, not just an object-level compile (contrast
+#     with windows-disc-smoke.yml, which has no CI link target yet for the
+#     disc port because it depends on the rest of DonbyKernelC). libass has
+#     no such dependency, so a full link+run is possible and is the
+#     strongest regression guard available.
+#   - Compiles and links with an explicit /MD (dynamic CRT), matching
+#     meson's `b_vscrt=md` default used to build libass -- SPIKE5's
+#     documented failure mode (29 unresolved externals) is exactly what an
+#     implicit, non-/MD `cl` invocation would silently regress into here.
+#   - Links gdi32.lib + user32.lib explicitly: ass_directwrite.c's font
+#     enumeration (CreateCompatibleDC/CreateFontIndirectW/EnumFontFamiliesW/
+#     etc. from GDI32; GetDC/ReleaseDC from User32) is compiled into
+#     libass.a but those system import libs are never pulled in
+#     automatically -- confirmed by a real local link failure (9 then 2
+#     unresolved externals) before this line was added.
+#   - Does NOT wire libass into DonbyKernelC or donby_kernel.dll -- that
+#     remains future work (see SPIKE5 notes, "What's still open").
+on:
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - 'scripts/build_libass_windows.ps1'
+      - 'scripts/windows_ci/test_libass_link.c'
+      - '.github/workflows/windows-libass-smoke.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-libass-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  libass-link-smoke-test:
+    name: Build + link + run libass (MSVC)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache libass (meson/MSVC build)
+        id: libass-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\donby-deps-windows
+          # Bump the trailing version suffix whenever
+          # build_libass_windows.ps1's pinned LibassVersion default changes.
+          key: libass-windows-0.17.5-directwrite-gdi-v1
+
+      - name: Build libass
+        if: steps.libass-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: pwsh -File scripts/build_libass_windows.ps1 -DepsPrefix "${{ runner.temp }}\donby-deps-windows"
+
+      - name: Compile + link test_libass_link.c (MSVC, /MD)
+        shell: cmd
+        run: |
+          set DEPSPREFIX=${{ runner.temp }}\donby-deps-windows
+          set DEPSLIB=%DEPSPREFIX%\lib
+          set DEPSLIBASSDEPS=%DEPSLIB%\libass-deps
+          cl /nologo /std:c17 /MD /I%DEPSPREFIX%\include /Fetest_libass_link.exe scripts\windows_ci\test_libass_link.c /link %DEPSLIB%\libass.a %DEPSLIBASSDEPS%\libfreetype.a %DEPSLIBASSDEPS%\libfribidi.a %DEPSLIBASSDEPS%\libharfbuzz.a %DEPSLIBASSDEPS%\libharfbuzz-subset.a %DEPSLIBASSDEPS%\libpng16.a %DEPSLIBASSDEPS%\libz.a gdi32.lib user32.lib
+          if %ERRORLEVEL% neq 0 (
+            echo test_libass_link.c failed to compile/link ^(exit %ERRORLEVEL%^)
+            exit /b 1
+          )
+          echo test_libass_link.exe built clean with /MD.
+
+      - name: Run libass link+run smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $output = & .\test_libass_link.exe 2>&1
+          $exitCode = $LASTEXITCODE
+          Write-Host $output
+          if ($exitCode -ne 0) {
+            throw "test_libass_link.exe exited with code $exitCode"
+          }
+          if (-not ($output -match [regex]::Escape("libass link smoke test OK"))) {
+            throw "test_libass_link.exe ran (exit 0) but did not print the expected 'libass link smoke test OK' marker -- output above"
+          }
+          Write-Host "==> libass link+run smoke test passed: ass_library_init()/ass_renderer_init() both succeeded."
