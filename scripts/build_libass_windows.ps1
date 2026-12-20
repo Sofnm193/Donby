@@ -97,6 +97,7 @@ try {
     # pins that explicitly instead of relying on an implicit default).
     Write-Host "==> meson setup libass (DirectWrite + GDI font providers)..."
     Invoke-Checked "meson" @("setup", $Build, $Src, "--prefix=$DepsPrefix", "--buildtype=release", `
+        "--wrap-mode=forcefallback", `
         "-Dtest=disabled", "-Dcompare=disabled", "-Dprofile=disabled", "-Dfuzz=disabled", `
         "-Dcheckasm=disabled", "-Dfontconfig=disabled", "-Dasm=disabled", "-Ddefault_library=static")
 
