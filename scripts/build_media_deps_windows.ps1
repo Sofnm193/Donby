@@ -45,10 +45,27 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
     throw "cl.exe not found on PATH -- run this inside an MSVC x64 developer environment (vcvarsall.bat x64 / ilammy/msvc-dev-cmd) first."
 }
 
+# pip --user installs meson.exe/ninja.exe into Python's per-user Scripts dir,
+# which is NOT on PATH by default on GitHub-hosted Windows runners (pip prints
+# a "not on PATH" warning when this happens) -- Get-Command would then still
+# fail for the rest of this script even though the install itself succeeded.
+# Resolve that directory via sysconfig (works regardless of Python version/
+# install location) and prepend it to PATH in-process before the first use.
+$PyUserScripts = (python -c "import sysconfig; print(sysconfig.get_path('scripts', 'nt_user'))").Trim()
+if ($PyUserScripts -and (Test-Path $PyUserScripts) -and ($env:Path -notlike "*$PyUserScripts*")) {
+    $env:Path = "$PyUserScripts;$env:Path"
+}
+
 foreach ($tool in @("meson", "ninja")) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
         Write-Host "==> $tool not found, installing via pip --user..."
         Invoke-Checked "python" @("-m", "pip", "install", "--user", "--quiet", $tool)
+        if ($PyUserScripts -and (Test-Path $PyUserScripts) -and ($env:Path -notlike "*$PyUserScripts*")) {
+            $env:Path = "$PyUserScripts;$env:Path"
+        }
+        if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+            throw "$tool still not found on PATH after pip --user install (looked in: $PyUserScripts)"
+        }
     }
 }
 
