@@ -10,9 +10,18 @@
   mirroring scripts/build_media_deps_windows.ps1's shape (same pip --user
   PATH-resolution handling, same Invoke-Checked helper, same
   $DepsPrefix/$env:RUNNER_TEMP default so both scripts can share one CI
-  cache root). meson fetches freetype/fribidi/harfbuzz/libpng/zlib as wrap
-  subprojects during `meson setup` -- this requires network access, same as
-  the existing libbluray/libudfread build.
+  cache root).
+
+  libass's own meson.build calls dependency('freetype2'), dependency('fribidi'),
+  dependency('harfbuzz'), etc. with NO `fallback:` argument, and the upstream
+  release tarball ships no subprojects/*.wrap files -- so `--wrap-mode=forcefallback`
+  alone does nothing (there is no fallback subproject declared to force), and
+  meson falls through to pkg-config/cmake system lookup, which fails on a bare
+  MSVC runner. This script fixes that by writing pinned subprojects/*.wrap
+  files (fetched from WrapDB) into the extracted source tree before `meson
+  setup`, so freetype/fribidi/harfbuzz/libpng/zlib are really built as wrap
+  subprojects. This requires network access, same as the existing
+  libbluray/libudfread build.
 
   Unlike build_media_deps_windows.ps1, libass's dependency archives are NOT
   all installed by `meson install` -- only the public libass.a + headers
@@ -41,6 +50,20 @@ param(
     [string]$DepsPrefix = "$(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP })\donby-deps-windows",
     [string]$LibassVersion = "0.17.5"
 )
+
+# Pinned WrapDB wrap-db versions for the subproject dependencies libass's
+# meson.build declares via plain dependency(...) calls with no `fallback:`
+# (freetype2/fribidi/harfbuzz/libpng/zlib). Fetched from
+# https://wrapdb.mesonbuild.com/v2/<name>_<version>/<name>.wrap and written
+# into <libass-src>/subprojects/ before `meson setup` so --wrap-mode=forcefallback
+# has a real subproject to fall back to instead of silently no-op'ing.
+$WrapDbVersions = [ordered]@{
+    "freetype2" = "2.15.0-1"
+    "fribidi"   = "1.0.18-1"
+    "harfbuzz"  = "13.0.1-1"
+    "libpng"    = "1.6.59-1"
+    "zlib"      = "1.4-1"
+}
 
 $ErrorActionPreference = "Stop"
 
@@ -89,6 +112,23 @@ try {
     tar -xzf $Tarball -C $SrcWork
     $Src = Join-Path $SrcWork "libass-$LibassVersion"
     $Build = Join-Path $Src "builddir"
+
+    # Provision the wrap subprojects libass needs (see $WrapDbVersions above)
+    # -- the upstream tarball has no subprojects/ dir and libass's
+    # dependency() calls have no `fallback:`, so without this,
+    # --wrap-mode=forcefallback has nothing to force and meson falls through
+    # to a system pkg-config/cmake lookup that doesn't exist on a bare MSVC
+    # runner.
+    Write-Host "==> provisioning wrap subprojects (freetype2/fribidi/harfbuzz/libpng/zlib) from WrapDB..."
+    $SubprojectsDir = Join-Path $Src "subprojects"
+    New-Item -ItemType Directory -Force -Path $SubprojectsDir | Out-Null
+    foreach ($depName in $WrapDbVersions.Keys) {
+        $depVersion = $WrapDbVersions[$depName]
+        $wrapUrl = "https://wrapdb.mesonbuild.com/v2/${depName}_${depVersion}/${depName}.wrap"
+        $wrapDest = Join-Path $SubprojectsDir "$depName.wrap"
+        Write-Host "    fetching $depName $depVersion.wrap <- $wrapUrl"
+        Invoke-WebRequest -Uri $wrapUrl -OutFile $wrapDest
+    }
 
     # Matches docs/agent/local/SPIKE5_LIBASS_WINDOWS_NOTES.md's verified
     # command exactly, plus --prefix/-Ddefault_library=static so `meson
