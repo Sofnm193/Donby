@@ -6,7 +6,7 @@
 ## 1. Repository Overview
 - **Product**: Donby — native macOS media player (macOS 13+, Apple Silicon & Intel x64) for Emby / Jellyfin / UHDNow / local media.
 - **Stack**: SwiftUI + AppKit (`DonbyApp`, `DonbyCore`, `DonbyNetwork`, optional `DonbyUHDModule`), Metal EDR renderer (`DonbyMetalRenderer`), Rust + FFmpeg/VideoToolbox/AudioToolbox/libass playback kernel (`KernelRust` + C11 header shim `DonbyKernelC`; legacy C++20 baseline archived on `legacy/cpp-kernel`).
-- **Current Version**: `2.2.36` (bound to every code commit + changelog entry + GitHub Release per `AGENTS.md`; default channel: `pre-release`).
+- **Current Version**: `2.2.37` (bound to every code commit + changelog entry + GitHub Release per `AGENTS.md`; default channel: `pre-release`).
 ## 2. Task-to-Module Routing Table
 
 | If your task involves... | Read FIRST (L1) | Key Source Files |
@@ -32,7 +32,7 @@
 - [decisions/009-windows-pal-sparse-file-io-completion.md](decisions/009-windows-pal-sparse-file-io-completion.md) — Windows PAL P1: real `FSCTL_QUERY_ALLOCATED_RANGES` sparse-file backend, platform-neutral `i64` fd/handle + `read_exact_at`/`write_all_at` wrappers, native-Windows + behavioral NTFS validation.
 
 ## 4. Changelog Shards (L2)
-- [changelog/v2.2.md](changelog/v2.2.md) — Active shard (`v2.2.36`: fix libass Windows build wrap-mode fallback).
+- [changelog/v2.2.md](changelog/v2.2.md) — Active shard (`v2.2.37`: fix stray brace regression in Rust kernel set_rate).
 - [changelog/v2.2.30-v2.2.34.md](changelog/v2.2.30-v2.2.34.md) — Archived shard (`v2.2.30`–`v2.2.34`: Windows kernel PAL real sparse-file query backend, opt-in master audio clock probe & headless CI harness, Windows disc/media PAL completion & disc-port CI smoke test, Windows disc-port CI PATH fix, CRT-linkage consistency check for Windows disc-port CI).
 - [changelog/v2.2.20-v2.2.24.md](changelog/v2.2.20-v2.2.24.md) — Archived shard (`v2.2.20`–`v2.2.24`: live playback-rate AudioQueue TimePitch fix, 27-language localization, instant-start/seek, danmaku priority, display-sleep inhibition).
 - [changelog/v2.2.15-v2.2.19.md](changelog/v2.2.15-v2.2.19.md) — Archived shard (`v2.2.15`–`v2.2.19`: zero-key multi-platform rating pipeline, multi-account UHDNow search disambiguation, low-latency uncached timeline preview, player drawer header redesign & opaque adjustment).

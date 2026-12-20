@@ -774,7 +774,6 @@ impl DKPlayer {
         if !rate.is_finite() {
             return;
         }
-        }
         let cur = self.get_master_clock();
         // PlayRate range 0.5..=2.0. Anchors first, rate_bits last (Release): no old_elapsed * new_rate.
         let clamped = rate.clamp(0.5, 2.0);
