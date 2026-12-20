@@ -2,7 +2,7 @@
 
 #include <errno.h>
 #include <limits.h>
-#include "dk_compat.h"
+#include "platform/dk_compat.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>

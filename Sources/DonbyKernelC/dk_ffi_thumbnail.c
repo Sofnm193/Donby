@@ -14,7 +14,7 @@
 #include <VideoToolbox/VideoToolbox.h>
 #endif
 #include <math.h>
-#include "dk_compat.h"
+#include "platform/dk_compat.h"
 #include <stdlib.h>
 #include <string.h>
 
