@@ -1,16 +1,12 @@
 #include "dk_ffi_disc_internal.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>
 
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
@@ -26,11 +22,8 @@ typedef enum {
     DK_LOCAL_VIDEO_TS = 3
 } DKLocalDiscType;
 
-static double dk_disc_ms_since(const struct timespec* start) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return ((double)(now.tv_sec - start->tv_sec) * 1000.0) +
-           ((double)(now.tv_nsec - start->tv_nsec) / 1e6);
+static double dk_disc_ms_since(double start_ms) {
+    return dk_plat_monotonic_ms() - start_ms;
 }
 
 static void dk_disc_set_err(char* err_buf, size_t cap, const char* msg) {
@@ -39,7 +32,7 @@ static void dk_disc_set_err(char* err_buf, size_t cap, const char* msg) {
 
 static bool dk_disc_ends_with_ci(const char* s, size_t len, const char* suffix) {
     size_t slen = strlen(suffix);
-    return len >= slen && strncasecmp(s + len - slen, suffix, slen) == 0;
+    return len >= slen && dk_plat_strncasecmp(s + len - slen, suffix, slen) == 0;
 }
 
 static size_t dk_disc_url_path_len(const char* url) {
@@ -57,7 +50,7 @@ static bool dk_disc_url_has_iso_hint(const char* url) {
     const char* q = strchr(url, '?');
     if (q) {
         for (const char* p = q + 1; *p; p++) {
-            if ((p == q + 1 || *(p - 1) == '&') && strncasecmp(p, "container=iso", 13) == 0) {
+            if ((p == q + 1 || *(p - 1) == '&') && dk_plat_strncasecmp(p, "container=iso", 13) == 0) {
                 char next = p[13];
                 if (next == '\0' || next == '&' || next == '#') return true;
             }
@@ -81,37 +74,11 @@ static bool dk_disc_url_has_known_non_disc_ext(const char* url) {
 }
 
 static bool dk_disc_dir_exists(const char* path) {
-    struct stat st;
-    return path && stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+    return dk_plat_is_dir(path);
 }
 
 static bool dk_disc_file_exists(const char* path) {
-    struct stat st;
-    return path && stat(path, &st) == 0 && S_ISREG(st.st_mode);
-}
-
-static bool dk_disc_find_child_dir_ci(const char* parent, const char* target_name, char* out, size_t cap) {
-    char direct[PATH_MAX];
-    snprintf(direct, sizeof(direct), "%s/%s", parent, target_name);
-    if (dk_disc_dir_exists(direct)) {
-        snprintf(out, cap, "%s", direct);
-        return true;
-    }
-    DIR* d = opendir(parent);
-    if (!d) return false;
-    struct dirent* ent;
-    while ((ent = readdir(d)) != NULL) {
-        if (strcasecmp(ent->d_name, target_name) == 0) {
-            snprintf(direct, sizeof(direct), "%s/%s", parent, ent->d_name);
-            if (dk_disc_dir_exists(direct)) {
-                snprintf(out, cap, "%s", direct);
-                closedir(d);
-                return true;
-            }
-        }
-    }
-    closedir(d);
-    return false;
+    return dk_plat_is_regular_file(path);
 }
 
 static DKLocalDiscType dk_disc_classify_local_path(const char* raw_path, char* resolved_out, size_t cap) {
@@ -121,29 +88,27 @@ static DKLocalDiscType dk_disc_classify_local_path(const char* raw_path, char* r
     size_t len = strlen(clean);
     while (len > 1 && clean[len - 1] == '/') clean[--len] = '\0';
 
-    struct stat st;
-    if (stat(clean, &st) != 0) return DK_LOCAL_NONE;
-    if (S_ISREG(st.st_mode)) {
+    if (dk_disc_file_exists(clean)) {
         if (dk_disc_ends_with_ci(clean, len, ".iso")) {
             if (resolved_out && cap > 0) snprintf(resolved_out, cap, "%s", clean);
             return DK_LOCAL_ISO;
         }
         return DK_LOCAL_NONE;
     }
-    if (!S_ISDIR(st.st_mode)) return DK_LOCAL_NONE;
+    if (!dk_disc_dir_exists(clean)) return DK_LOCAL_NONE;
 
     char sub[PATH_MAX];
-    if (dk_disc_find_child_dir_ci(clean, "BDMV", sub, sizeof(sub))) {
+    if (dk_plat_dir_find_ci(clean, "BDMV", sub, sizeof(sub))) {
         if (resolved_out && cap > 0) snprintf(resolved_out, cap, "%s", clean);
         return DK_LOCAL_BDMV;
     }
     const char* base = strrchr(clean, '/');
     base = base ? (base + 1) : clean;
-    if (strcasecmp(base, "BDMV") == 0) {
+    if (dk_plat_strcasecmp(base, "BDMV") == 0) {
         char check_idx[PATH_MAX], check_pl[PATH_MAX];
         snprintf(check_idx, sizeof(check_idx), "%s/index.bdmv", clean);
         if (dk_disc_file_exists(check_idx) ||
-            dk_disc_find_child_dir_ci(clean, "PLAYLIST", check_pl, sizeof(check_pl))) {
+            dk_plat_dir_find_ci(clean, "PLAYLIST", check_pl, sizeof(check_pl))) {
             const char* slash = strrchr(clean, '/');
             if (slash && slash > clean && resolved_out && cap > 0) {
                 size_t plen = (size_t)(slash - clean);
@@ -156,11 +121,11 @@ static DKLocalDiscType dk_disc_classify_local_path(const char* raw_path, char* r
             return DK_LOCAL_BDMV;
         }
     }
-    if (dk_disc_find_child_dir_ci(clean, "VIDEO_TS", sub, sizeof(sub))) {
+    if (dk_plat_dir_find_ci(clean, "VIDEO_TS", sub, sizeof(sub))) {
         if (resolved_out && cap > 0) snprintf(resolved_out, cap, "%s", sub);
         return DK_LOCAL_VIDEO_TS;
     }
-    if (strcasecmp(base, "VIDEO_TS") == 0) {
+    if (dk_plat_strcasecmp(base, "VIDEO_TS") == 0) {
         if (resolved_out && cap > 0) snprintf(resolved_out, cap, "%s", clean);
         return DK_LOCAL_VIDEO_TS;
     }
@@ -420,7 +385,7 @@ void dk_disc_close(void** disc_ptr) {
             disc->vob_segs[i].udf_file = NULL;
         }
         if (disc->vob_segs[i].fd >= 0) {
-            close(disc->vob_segs[i].fd);
+            dk_plat_close(disc->vob_segs[i].fd);
             disc->vob_segs[i].fd = -1;
         }
     }
@@ -433,7 +398,7 @@ void dk_disc_close(void** disc_ptr) {
         if (disc->block_src.owns_remote_avio && disc->block_src.remote_avio) {
             avio_closep(&disc->block_src.remote_avio);
         }
-        pthread_mutex_destroy(&disc->block_src.io_mtx);
+        dk_plat_mutex_destroy(&disc->block_src.io_mtx);
         disc->has_block_src = false;
     }
     free(disc->chapters);
@@ -466,8 +431,7 @@ int dk_disc_open_format(
     *out_avio = NULL;
     *out_disc = NULL;
 
-    struct timespec t_open;
-    clock_gettime(CLOCK_MONOTONIC, &t_open);
+    double t_open = dk_plat_monotonic_ms();
 
     DKDiscContext* disc = (DKDiscContext*)calloc(1, sizeof(DKDiscContext));
     if (!disc) return AVERROR(ENOMEM);
@@ -554,7 +518,7 @@ int dk_disc_open_format(
     if (disc->kind == DK_DISC_BLURAY) av_dict_set(&opts, "scan_all_pmts", "1", 0);
 
     int open_ret = avformat_open_input(&fmt, NULL, ifmt, &opts);
-    if (out_open_ms) *out_open_ms = dk_disc_ms_since(&t_open);
+    if (out_open_ms) *out_open_ms = dk_disc_ms_since(t_open);
     av_dict_free(&opts);
 
     if (open_ret < 0 || dk_disc_is_interrupted(interrupt_cb, opaque)) {
@@ -591,10 +555,9 @@ int dk_disc_open_format(
         }
     }
 
-    struct timespec t_probe;
-    clock_gettime(CLOCK_MONOTONIC, &t_probe);
+    double t_probe = dk_plat_monotonic_ms();
     int find_ret = avformat_find_stream_info(fmt, NULL);
-    if (out_probe_ms) *out_probe_ms = dk_disc_ms_since(&t_probe);
+    if (out_probe_ms) *out_probe_ms = dk_disc_ms_since(t_probe);
 
     for (unsigned int i = 0; i < fmt->nb_streams && i < nb; i++) {
         AVStream* st = fmt->streams[i];
@@ -723,9 +686,10 @@ bool dk_disc_open_thumbnail_input(
     AVFormatContext* fmt_ctx = NULL;
     AVDictionary* opts = NULL;
     av_dict_set(&opts, "scan_all_pmts", "1", 0);
-    if ((strncasecmp(path, "http://", 7) == 0 || strncasecmp(path, "https://", 8) == 0) &&
-        access("/etc/ssl/cert.pem", R_OK) == 0) {
-        av_dict_set(&opts, "ca_file", "/etc/ssl/cert.pem", 0);
+    const char* default_ca_file = dk_plat_default_ca_file();
+    if (default_ca_file && dk_disc_file_exists(default_ca_file) &&
+        (dk_plat_strncasecmp(path, "http://", 7) == 0 || dk_plat_strncasecmp(path, "https://", 8) == 0)) {
+        av_dict_set(&opts, "ca_file", default_ca_file, 0);
     }
     if (avformat_open_input(&fmt_ctx, path, NULL, &opts) < 0) {
         if (opts) av_dict_free(&opts);
@@ -739,3 +703,4 @@ bool dk_disc_open_thumbnail_input(
     *out_fmt = fmt_ctx;
     return true;
 }
+

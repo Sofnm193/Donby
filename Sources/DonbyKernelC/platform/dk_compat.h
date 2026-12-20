@@ -32,6 +32,8 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <malloc/malloc.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 typedef pthread_mutex_t dk_plat_mutex_t;
 #define DK_PLAT_MUTEX_INIT PTHREAD_MUTEX_INITIALIZER
@@ -98,10 +100,72 @@ static inline void dk_plat_trim_heap(void) {
     malloc_zone_pressure_relief(NULL, 0);
 }
 
+// Directory-vs-regular-file check (matches the existing dk_ffi_disc.c
+// dk_disc_dir_exists() S_ISDIR check) and a plain file-size query (matches
+// the existing dk_ffi_disc_dvd.c first-pass VIDEO_TS scan, which only
+// needs size + regular-file confirmation, not an open fd).
+static inline bool dk_plat_is_dir(const char* path) {
+    struct stat st;
+    return path && stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+static inline int64_t dk_plat_file_size(const char* path) {
+    struct stat st;
+    if (!path || stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return -1;
+    return (int64_t)st.st_size;
+}
+
+// Read-only open/close/pread trio for direct VIDEO_TS VOB file access
+// (DK_DISC_DVD_DIR; matches the existing dk_ffi_disc_dvd.c open/pread/close
+// call sites).
+static inline int dk_plat_open_ro(const char* path) {
+    return open(path, O_RDONLY);
+}
+static inline void dk_plat_close(int fd) {
+    if (fd >= 0) close(fd);
+}
+static inline int64_t dk_plat_pread(int fd, void* buf, size_t count, int64_t offset) {
+    return (int64_t)pread(fd, buf, count, (off_t)offset);
+}
+
+// Platform default CA bundle path for options like FFmpeg's "ca_file",
+// matching the existing dk_ffi_disc.c /etc/ssl/cert.pem lookup. NULL means
+// "no platform-default bundle path" (caller skips setting the option).
+static inline const char* dk_plat_default_ca_file(void) {
+    return "/etc/ssl/cert.pem";
+}
+
+#include <time.h>
+
+// Monotonic millisecond clock for latency measurement (matches the
+// existing dk_ffi_shim.c clock_gettime(CLOCK_MONOTONIC, ...) call sites).
+static inline double dk_plat_monotonic_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
 #else // Windows
 
 #include <windows.h>
 #include <sys/stat.h>
+#include <io.h>
+#include <fcntl.h>
+#include <string.h>
+
+// libudfread's installed public header (udfread.h) declares some of its
+// API using ssize_t, which MSVC does not provide (POSIX/MinGW-only type).
+// Must be defined before dk_ffi_disc_internal.h includes <udfread/udfread.h>.
+#if defined(_MSC_VER) && !defined(_SSIZE_T_DEFINED)
+#include <basetsd.h>
+typedef SSIZE_T ssize_t;
+#define _SSIZE_T_DEFINED
+#endif
+
+// MSVC's <limits.h> does not define PATH_MAX (POSIX/MinGW-only); the
+// disc/DVD scanning code uses it for stack path buffers.
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 typedef SRWLOCK dk_plat_mutex_t;
 #define DK_PLAT_MUTEX_INIT SRWLOCK_INIT
@@ -197,6 +261,71 @@ static inline bool dk_plat_is_regular_file(const char* path) {
 // closest analog and is safe to call opportunistically.
 static inline void dk_plat_trim_heap(void) {
     HeapCompact(GetProcessHeap(), 0);
+}
+
+// Directory-vs-regular-file check and plain file-size query, mirroring
+// the Apple dk_plat_is_dir / dk_plat_file_size above.
+static inline bool dk_plat_is_dir(const char* path) {
+    wchar_t wpath[1024];
+    if (!dk_plat_utf8_to_wide_(path, wpath, 1024)) return false;
+    struct _stat64 st;
+    return _wstat64(wpath, &st) == 0 && (st.st_mode & _S_IFDIR);
+}
+static inline int64_t dk_plat_file_size(const char* path) {
+    wchar_t wpath[1024];
+    if (!dk_plat_utf8_to_wide_(path, wpath, 1024)) return -1;
+    struct _stat64 st;
+    if (_wstat64(wpath, &st) != 0 || !(st.st_mode & _S_IFREG)) return -1;
+    return (int64_t)st.st_size;
+}
+
+// Read-only open/close/pread trio, mirroring the Apple
+// dk_plat_open_ro / dk_plat_close / dk_plat_pread above. pread is
+// implemented via ReadFile+OVERLAPPED (does not disturb the file's
+// current position, same contract as POSIX pread), same approach
+// libudfread's own bundled Windows pread() shim uses.
+static inline int dk_plat_open_ro(const char* path) {
+    wchar_t wpath[1024];
+    if (!dk_plat_utf8_to_wide_(path, wpath, 1024)) return -1;
+    return _wopen(wpath, _O_RDONLY | _O_BINARY);
+}
+static inline void dk_plat_close(int fd) {
+    if (fd >= 0) _close(fd);
+}
+static inline int64_t dk_plat_pread(int fd, void* buf, size_t count, int64_t offset) {
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof(ov));
+    ov.Offset = (DWORD)(offset & 0xFFFFFFFFu);
+    ov.OffsetHigh = (DWORD)((uint64_t)offset >> 32);
+    DWORD got = 0;
+    if (!ReadFile(h, buf, (DWORD)count, &got, &ov)) {
+        return (GetLastError() == ERROR_HANDLE_EOF) ? 0 : -1;
+    }
+    return (int64_t)got;
+}
+
+// No platform-default CA bundle path on Windows; Schannel/WinHTTP consult
+// the system certificate store instead. NULL tells callers to skip setting
+// an explicit "ca_file" option.
+static inline const char* dk_plat_default_ca_file(void) {
+    return NULL;
+}
+
+// Monotonic millisecond clock -- QueryPerformanceCounter is the
+// standard high-resolution monotonic clock on Windows (not affected by
+// system time adjustments, unlike GetTickCount64).
+static inline double dk_plat_monotonic_ms(void) {
+    static LARGE_INTEGER freq;
+    static bool freq_init = false;
+    if (!freq_init) {
+        QueryPerformanceFrequency(&freq);
+        freq_init = true;
+    }
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return (double)now.QuadPart * 1000.0 / (double)freq.QuadPart;
 }
 
 #endif // defined(__APPLE__)

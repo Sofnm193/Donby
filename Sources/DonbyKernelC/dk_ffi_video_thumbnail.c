@@ -8,8 +8,10 @@
 #include <libavutil/avutil.h>
 #include <libswscale/swscale.h>
 
+#ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
+#endif
 
 // -----------------------------------------------------------------------------
 // One-shot Library Poster Thumbnail Extraction
@@ -22,7 +24,8 @@
 // the single-frame "poster" thumbnail path used for the media library grid;
 // the persistent scrubber-timeline thumbnailer lives in dk_ffi_thumbnail.c.
 
-CGImageRef dk_shim_extract_thumbnail(const char* path, double target_sec) {
+#ifdef __APPLE__
+DKNativeImageRef dk_shim_extract_thumbnail(const char* path, double target_sec) {
     if (!path || !path[0]) return NULL;
 
     void* fmt_raw = NULL;
@@ -147,3 +150,10 @@ CGImageRef dk_shim_extract_thumbnail(const char* path, double target_sec) {
     dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
     return result_cg;
 }
+#else
+DKNativeImageRef dk_shim_extract_thumbnail(const char* path, double target_sec) {
+    (void)path;
+    (void)target_sec;
+    return NULL;
+}
+#endif

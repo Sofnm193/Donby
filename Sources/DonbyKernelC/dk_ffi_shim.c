@@ -2,7 +2,7 @@
 
 #include <errno.h>
 #include <limits.h>
-#include <malloc/malloc.h>
+#include "dk_compat.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -126,12 +126,6 @@ void dk_shim_frame_unref(void* frame) {
 // 3. Format Open, PGS Fast-Probe Bypass, Custom AVIO, Stream & Chapter Accessors
 // -----------------------------------------------------------------------------
 
-static double dk_monotonic_ms_since(const struct timespec* start) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (double)(now.tv_sec - start->tv_sec) * 1000.0 +
-           (double)(now.tv_nsec - start->tv_nsec) / 1e6;
-}
 
 int dk_shim_open_format(
     const char* url,
@@ -241,15 +235,14 @@ int dk_shim_open_format(
         }
     }
 
-    struct timespec t_open;
-    clock_gettime(CLOCK_MONOTONIC, &t_open);
+    double t_open = dk_plat_monotonic_ms();
     int open_ret = avformat_open_input(
         &fmt,
         (use_custom_io && custom_avio) ? NULL : url,
         NULL,
         &opts
     );
-    if (out_open_ms) *out_open_ms = dk_monotonic_ms_since(&t_open);
+    if (out_open_ms) *out_open_ms = dk_plat_monotonic_ms() - t_open;
     av_dict_free(&opts);
 
     if (open_ret < 0 || (interrupt_cb && interrupt_cb(opaque) != 0)) {
@@ -328,10 +321,9 @@ int dk_shim_open_format(
         }
     }
 
-    struct timespec t_probe;
-    clock_gettime(CLOCK_MONOTONIC, &t_probe);
+    double t_probe = dk_plat_monotonic_ms();
     int find_ret = avformat_find_stream_info(fmt, NULL);
-    if (out_probe_ms) *out_probe_ms = dk_monotonic_ms_since(&t_probe);
+    if (out_probe_ms) *out_probe_ms = dk_plat_monotonic_ms() - t_probe;
 
     for (unsigned int i = 0; i < fmt->nb_streams && i < nb; i++) {
         AVStream* st = fmt->streams[i];
@@ -613,5 +605,5 @@ void dk_shim_set_codec_skip_nonref(void* codec_ctx, bool skip_nonref) {
 }
 
 void dk_shim_reclaim_memory(void) {
-    malloc_zone_pressure_relief(NULL, 0);
+    dk_plat_trim_heap();
 }

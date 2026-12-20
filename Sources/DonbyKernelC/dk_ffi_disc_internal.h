@@ -2,12 +2,15 @@
 
 #include "dk_ffi_shim_internal.h"
 
-#include <pthread.h>
+#include "platform/dk_compat.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include <libavformat/avio.h>
+
+// Built for both Apple and Windows (see docs/agent/local/SPIKE4_BLURAY_DVD_WINDOWS_NOTES.md);
+// the ssize_t shim udfread.h needs on MSVC lives in platform/dk_compat.h, included above.
 #include <libbluray/bluray.h>
 #include <udfread/blockinput.h>
 #include <udfread/udfread.h>
@@ -39,7 +42,7 @@ typedef struct {
     int64_t (*seek_cb)(void*, int64_t, int);
     int64_t cur_pos;
     int64_t total_bytes;
-    pthread_mutex_t io_mtx;
+    dk_plat_mutex_t io_mtx;
 } DKDiscBlockSrc;
 
 typedef struct {
@@ -69,6 +72,7 @@ typedef struct {
     uint32_t chapter_count;
     DKChapterInfo* chapters;
 } DKDiscContext;
+
 
 static inline bool dk_disc_is_interrupted(int (*interrupt_cb)(void*), void* opaque) {
     return interrupt_cb && interrupt_cb(opaque) != 0;

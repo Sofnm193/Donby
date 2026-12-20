@@ -11,7 +11,9 @@
 
 #include <ass/ass.h>
 
+#ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
+#endif
 
 // -----------------------------------------------------------------------------
 // Subtitle Decoder, CFStringTransform & libass Struct Accessors
@@ -101,6 +103,7 @@ int32_t dk_shim_iter_embedded_fonts(
     return count;
 }
 
+#ifdef __APPLE__
 size_t dk_shim_cf_transform_utf8(
     const uint8_t* src_bytes,
     size_t src_len,
@@ -123,6 +126,22 @@ size_t dk_shim_cf_transform_utf8(
     if (!ok) return 0;
     return strlen((const char*)dst_buf);
 }
+#else
+size_t dk_shim_cf_transform_utf8(
+    const uint8_t* src_bytes,
+    size_t src_len,
+    int32_t mode,
+    uint8_t* dst_buf,
+    size_t dst_cap
+) {
+    (void)src_bytes;
+    (void)src_len;
+    (void)mode;
+    (void)dst_buf;
+    (void)dst_cap;
+    return 0;
+}
+#endif
 
 int dk_shim_open_sub_decoder(
     const void* fmt_raw,

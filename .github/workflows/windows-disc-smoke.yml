@@ -1,0 +1,117 @@
+name: Windows Disc Smoke Test (libbluray/libudfread MSVC compile)
+
+# Manual + PR-triggered smoke test for the Windows disc-scanning port
+# (dk_ffi_disc.c / dk_ffi_disc_dvd.c). Background and the original manual
+# verification this mirrors: docs/agent/local/SPIKE4_BLURAY_DVD_WINDOWS_NOTES.md.
+#
+# Scope, on purpose:
+#   - Builds libbluray + libudfread via scripts/build_media_deps_windows.ps1,
+#     then compiles (object-only, no link) the two ported disc files against
+#     real MSVC + real FFmpeg/libbluray/libudfread headers. This is a
+#     regression guard for the code port, not a production build.
+#   - Does NOT link into donby_kernel.dll, does NOT build the Rust kernel for
+#     Windows, and does NOT cover libass -- none of those are wired up yet
+#     (see ADR-008; Windows libass packaging is still a separate open item).
+on:
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - 'Sources/DonbyKernelC/dk_ffi_disc.c'
+      - 'Sources/DonbyKernelC/dk_ffi_disc_dvd.c'
+      - 'Sources/DonbyKernelC/dk_ffi_disc_internal.h'
+      - 'Sources/DonbyKernelC/dk_ffi_shim_internal.h'
+      - 'Sources/DonbyKernelC/platform/dk_compat.h'
+      - 'scripts/build_media_deps_windows.ps1'
+      - '.github/workflows/windows-disc-smoke.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-disc-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile-smoke-test:
+    name: Compile disc port (MSVC)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Resolve latest BtbN FFmpeg Windows (lgpl, shared) release asset
+        id: ffmpeg-release
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -like "ffmpeg-n*-latest-win64-lgpl-shared-*.zip" } | Select-Object -First 1
+          if (-not $asset) {
+            throw "No ffmpeg-n*-latest-win64-lgpl-shared-*.zip asset found in BtbN/FFmpeg-Builds latest release"
+          }
+          "url=$($asset.browser_download_url)" >> $env:GITHUB_OUTPUT
+          "name=$($asset.name)" >> $env:GITHUB_OUTPUT
+
+      - name: Cache FFmpeg Windows dev package
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\ffmpeg-windows
+          key: ffmpeg-windows-${{ steps.ffmpeg-release.outputs.name }}
+
+      - name: Download & extract FFmpeg Windows dev package
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $zipPath = Join-Path $env:RUNNER_TEMP "ffmpeg-win.zip"
+          Invoke-WebRequest -Uri "${{ steps.ffmpeg-release.outputs.url }}" -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath "${{ runner.temp }}\ffmpeg-windows" -Force
+
+      - name: Locate FFmpeg include dir
+        id: ffmpeg-inc
+        shell: pwsh
+        run: |
+          $pkgRoot = Get-ChildItem "${{ runner.temp }}\ffmpeg-windows" -Directory | Select-Object -First 1
+          $inc = Join-Path $pkgRoot.FullName "include"
+          if (-not (Test-Path (Join-Path $inc "libavformat\avformat.h"))) {
+            throw "libavformat/avformat.h not found under $inc -- unexpected FFmpeg package layout"
+          }
+          "dir=$inc" >> $env:GITHUB_OUTPUT
+
+      - name: Cache libbluray/libudfread (meson/MSVC build)
+        id: discdeps-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\donby-deps-windows
+          # Bump the trailing version suffix whenever build_media_deps_windows.ps1's
+          # pinned UdfreadVersion/BlurayVersion defaults change.
+          key: discdeps-windows-udfread1.2.0-bluray1.5.0-v1
+
+      - name: Build libbluray + libudfread
+        if: steps.discdeps-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: pwsh -File scripts/build_media_deps_windows.ps1 -DepsPrefix "${{ runner.temp }}\donby-deps-windows"
+
+      - name: Compile dk_ffi_disc.c / dk_ffi_disc_dvd.c (MSVC, object-only)
+        shell: cmd
+        run: |
+          set FFINC=${{ steps.ffmpeg-inc.outputs.dir }}
+          set DISCDEPS=${{ runner.temp }}\donby-deps-windows\include
+          set INCS=/ISources\DonbyKernelC\include /I%FFINC% /I%DISCDEPS%
+          cl /c /nologo /std:c17 %INCS% /EHsc Sources\DonbyKernelC\dk_ffi_disc.c
+          if %ERRORLEVEL% neq 0 (
+            echo dk_ffi_disc.c failed to compile ^(exit %ERRORLEVEL%^)
+            exit /b 1
+          )
+          cl /c /nologo /std:c17 %INCS% /EHsc Sources\DonbyKernelC\dk_ffi_disc_dvd.c
+          if %ERRORLEVEL% neq 0 (
+            echo dk_ffi_disc_dvd.c failed to compile ^(exit %ERRORLEVEL%^)
+            exit /b 1
+          )
+          echo Both disc files compiled clean.

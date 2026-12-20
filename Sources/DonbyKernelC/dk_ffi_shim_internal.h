@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+
 typedef struct {
     int32_t codec_type; // 0 = video, 1 = audio, 2 = subtitle, -1 = other
     int32_t codec_id;
@@ -145,7 +146,7 @@ int dk_plat_hw_open_video_decoder(
     bool* out_is_hw, char out_dec_name[32]
 );
 void dk_plat_hw_dev_ctx_release(void** hw_ctx);
-CVPixelBufferRef dk_shim_process_video_frame(
+DKNativeFrameRef dk_shim_process_video_frame(
     const void* frame_raw, const void* fmt_raw, int32_t video_stream_idx,
     uint8_t stream_dovi_profile, double fallback_fps, double prev_pts,
     double drop_until_pts, bool* out_dropped, double* out_pts,
@@ -155,9 +156,9 @@ CVPixelBufferRef dk_shim_process_video_frame(
     bool* out_is_dovi, char out_cs_label[32]
 );
 void dk_plat_video_release_sw_resources(void** sws, void** pool);
-void dk_plat_frame_retain(CVPixelBufferRef pb);
-void dk_plat_frame_release(CVPixelBufferRef pb);
-CGImageRef dk_shim_extract_thumbnail(const char* path, double target_sec);
+void dk_plat_frame_retain(DKNativeFrameRef pb);
+void dk_plat_frame_release(DKNativeFrameRef pb);
+DKNativeImageRef dk_shim_extract_thumbnail(const char* path, double target_sec);
 
 // Persistent timeline thumbnailer (dk_ffi_thumbnail.c)
 typedef int32_t (*DKShimThumbReadFn)(void* opaque, uint8_t* buf, int32_t buf_size);
@@ -168,7 +169,7 @@ void* dk_shim_thumbnailer_open_custom_io(
     DKShimThumbReadFn io_read,
     DKShimThumbSeekFn io_seek
 );
-CGImageRef dk_shim_thumbnailer_extract(
+DKNativeImageRef dk_shim_thumbnailer_extract(
     void* raw_thumb,
     double target_sec,
     int32_t max_width,

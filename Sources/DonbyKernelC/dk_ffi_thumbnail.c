@@ -7,17 +7,20 @@
 #include <libavformat/avformat.h>
 #include <libavutil/hwcontext.h>
 #include <libswscale/swscale.h>
+#ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreVideo/CoreVideo.h>
 #include <VideoToolbox/VideoToolbox.h>
+#endif
 #include <math.h>
-#include <pthread.h>
+#include "dk_compat.h"
 #include <stdlib.h>
 #include <string.h>
 
 #define DK_THUMB_AVIO_BUF_SIZE (64 * 1024)
 
+#ifdef __APPLE__
 typedef struct DKShimThumbnailer {
     AVFormatContext* fmt_ctx;
     void* custom_avio;
@@ -49,7 +52,7 @@ typedef struct DKShimThumbnailer {
     DKShimThumbSeekFn io_seek;
 } DKShimThumbnailer;
 
-static pthread_once_t g_thumb_lut_once = PTHREAD_ONCE_INIT;
+static dk_plat_once_t g_thumb_lut_once = DK_PLAT_ONCE_INIT;
 static uint8_t g_pq_to_srgb_lut[256];
 static uint8_t g_hlg_to_srgb_lut[256];
 
@@ -95,10 +98,10 @@ static void init_hdr_preview_luts(void) {
 static void apply_hdr_preview_lut_rgba(uint8_t* rgba, size_t pixel_count, enum AVColorTransferCharacteristic trc) {
     const uint8_t* lut = NULL;
     if (trc == AVCOL_TRC_SMPTE2084) {
-        pthread_once(&g_thumb_lut_once, init_hdr_preview_luts);
+        dk_plat_once(&g_thumb_lut_once, init_hdr_preview_luts);
         lut = g_pq_to_srgb_lut;
     } else if (trc == AVCOL_TRC_ARIB_STD_B67) {
-        pthread_once(&g_thumb_lut_once, init_hdr_preview_luts);
+        dk_plat_once(&g_thumb_lut_once, init_hdr_preview_luts);
         lut = g_hlg_to_srgb_lut;
     } else {
         return;
@@ -424,7 +427,7 @@ static CGImageRef dk_thumb_convert_vt_pixbuf_to_cgimage(
     return cg_img;
 }
 
-CGImageRef dk_shim_thumbnailer_extract(
+DKNativeImageRef dk_shim_thumbnailer_extract(
     void* raw_thumb,
     double target_sec,
     int32_t max_width,
@@ -674,3 +677,51 @@ void dk_shim_thumbnailer_close(void* raw_thumb) {
     th->disc_ctx = NULL;
     free(th);
 }
+#else
+
+void* dk_shim_thumbnailer_open_path(const char* path) {
+    (void)path;
+    return NULL;
+}
+
+void* dk_shim_thumbnailer_open_custom_io(
+    void* io_opaque,
+    DKShimThumbReadFn io_read,
+    DKShimThumbSeekFn io_seek
+) {
+    (void)io_opaque;
+    (void)io_read;
+    (void)io_seek;
+    return NULL;
+}
+
+DKNativeImageRef dk_shim_thumbnailer_extract(
+    void* raw_thumb,
+    double target_sec,
+    int32_t max_width,
+    double max_pts_delta_sec,
+    const bool* cache_miss_flag
+) {
+    (void)raw_thumb;
+    (void)target_sec;
+    (void)max_width;
+    (void)max_pts_delta_sec;
+    (void)cache_miss_flag;
+    return NULL;
+}
+
+bool dk_shim_thumbnailer_has_index(const void* raw_thumb) {
+    (void)raw_thumb;
+    return false;
+}
+
+bool dk_shim_thumbnailer_load_index(void* raw_thumb) {
+    (void)raw_thumb;
+    return false;
+}
+
+void dk_shim_thumbnailer_close(void* raw_thumb) {
+    (void)raw_thumb;
+}
+
+#endif
