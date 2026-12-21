@@ -48,6 +48,7 @@
     - `platform/windows.rs` — scaffolding only, not yet wired into any build target or tested: `physical_memory_bytes` (`GlobalMemoryStatusEx`), `is_local_path` (drive-letter/UNC/long-path), `set_process_env` (`SetEnvironmentVariableW`), `default_cjk_font` (`Microsoft YaHei`); `is_byte_range_allocated`/`enumerate_allocated_extents` are `TODO(windows-port)` stubs pending `FSCTL_QUERY_ALLOCATED_RANGES`.
   - `abi.rs` — `#[repr(C)]` ABI structs, `DKGpuColorUniforms::default_sdr()`, C-string helpers, `offset_of!` tests.
   - `ffi.rs` — `extern "C"` bindings + RAII `Drop` wrappers (`AvPacket`, `AvFrame`, `OwnedPixelBuffer`).
+  - `ffi_test_stubs.rs` (`#![cfg(all(test, windows))]`, test-only) — minimal link-satisfying stubs for all 98 `dk_shim_*`/`dk_plat_*`/`ass_*` FFI symbols declared in `ffi.rs`, so `cargo test --target *-pc-windows-msvc` can link; never compiled into a real (non-test) build or macOS/Linux. See ADR-008 and github.com/DonJone/Donby#10.
   - `clock.rs` — Monotonic ns clock helpers, `ClockState`, `SpeedTracker`.
   - `dovi.rs` — `check_dovi_rpu_or_el` (`check_dovi_fel` & `pq_norm_to_nits` are `#[cfg(test)]`).
   - `vad.rs` — `VadAudioRing` (60s @ 16kHz mono 3:1 decimator).

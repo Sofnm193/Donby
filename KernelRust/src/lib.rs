@@ -17,6 +17,7 @@ mod player;
 mod thumbnail;
 mod tracks;
 mod video;
+mod ffi_test_stubs;
 
 pub use c_api::*;
 pub use c_api_net::*;
