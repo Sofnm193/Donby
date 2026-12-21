@@ -223,7 +223,7 @@ jobs:
             %AVFORMAT% %AVCODEC% %AVUTIL% %SWRESAMPLE% %SWSCALE% ^
             %DEPSLIB%\libass.a %DEPSLIBASSDEPS%\libfreetype.a %DEPSLIBASSDEPS%\libfribidi.a %DEPSLIBASSDEPS%\libharfbuzz.a %DEPSLIBASSDEPS%\libharfbuzz-subset.a %DEPSLIBASSDEPS%\libpng16.a %DEPSLIBASSDEPS%\libz.a ^
             %DEPSLIB%\bluray.lib %DEPSLIB%\udfread.lib ^
-            gdi32.lib user32.lib ws2_32.lib bcrypt.lib advapi32.lib userenv.lib ntdll.lib crypt32.lib secur32.lib ole32.lib shell32.lib
+            gdi32.lib user32.lib ws2_32.lib bcrypt.lib advapi32.lib userenv.lib ntdll.lib crypt32.lib secur32.lib ole32.lib shell32.lib synchronization.lib
           if %ERRORLEVEL% neq 0 (
             echo Full kernel link FAILED ^(exit %ERRORLEVEL%^)
             exit /b 1
