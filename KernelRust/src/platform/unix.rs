@@ -242,3 +242,9 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 }
+
+/// No-op on Unix: a hole-punched/truncate-extended region on APFS/most Linux filesystems
+/// is sparse by default -- there is no separate "mark this file sparse" step the way NTFS
+/// requires `FSCTL_SET_SPARSE`. Exists only so cross-platform callers (e.g. `disk_reconcile.rs`)
+/// can call one PAL function unconditionally after creating/opening `media.bin`.
+pub fn mark_sparse_if_supported(_file: &std::fs::File) {}

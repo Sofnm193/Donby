@@ -132,6 +132,7 @@ pub fn write_all_at(file: &File, mut buf: &[u8], mut offset: u64) -> io::Result<
 
 const FSCTL_QUERY_ALLOCATED_RANGES: u32 = 0x000940CF;
 const ERROR_MORE_DATA: u32 = 234;
+const FSCTL_SET_SPARSE: u32 = 0x000900C4;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -254,6 +255,41 @@ pub fn enumerate_allocated_extents(file: &File, logical_size: u64) -> Option<Vec
     query_allocated_ranges(handle, 0, logical_size)
 }
 
+/// Marks `file` as NTFS-sparse via `FSCTL_SET_SPARSE`, so `FSCTL_QUERY_ALLOCATED_RANGES`
+/// reports real hole/allocated-extent information for it instead of undefined behavior.
+///
+/// **Why this exists**: confirmed by a real `x86_64-pc-windows-msvc` CI run (not just a
+/// hypothesis) -- `is_byte_range_allocated`/`enumerate_allocated_extents` returned `false`/
+/// no ranges for an ordinary file written via `File::create` + `write_all`, even though the
+/// bytes were really there, because the file was never marked sparse. ADR-008's
+/// `SparseFile::open_or_create` design (section 3) says Windows "also calls
+/// `FSCTL_SET_SPARSE`" for exactly this reason; this function is that call, usable
+/// independently of the (not yet implemented) `SparseFile` wrapper.
+///
+/// Best-effort: silently does nothing when the control code itself fails (e.g. FAT32/exFAT,
+/// which don't support NTFS sparse files, or a network share) -- callers should treat a
+/// failed mark the same way they already treat an unsupported `FSCTL_QUERY_ALLOCATED_RANGES`
+/// call: `is_byte_range_allocated`/`enumerate_allocated_extents` degrade to `false`/`None`.
+/// Idempotent: safe to call on a file that is already sparse, or every time `media.bin`'s
+/// write handle is (re-)opened.
+pub fn mark_sparse_if_supported(file: &File) -> bool {
+    let handle = file.as_raw_handle() as *mut c_void;
+    let mut bytes_returned: u32 = 0;
+    let ok = unsafe {
+        DeviceIoControl(
+            handle,
+            FSCTL_SET_SPARSE,
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            0,
+            &mut bytes_returned,
+            ptr::null_mut(),
+        )
+    };
+    ok != 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,7 +328,24 @@ mod tests {
     #[test]
     fn is_byte_range_allocated_true_for_freshly_written_region() {
         let path = temp_path("alloc");
-        let mut file = File::create(&path).unwrap();
+        // GENERIC_READ matters here, not just GENERIC_WRITE: FSCTL_QUERY_ALLOCATED_RANGES
+        // requires read access on the handle and fails outright (DeviceIoControl returns
+        // false, GetLastError ERROR_ACCESS_DENIED) without it -- confirmed on a real
+        // x86_64-pc-windows-msvc runner via a `File::create` (write-only) handle here,
+        // which is why this uses the same `OpenOptions` (create + write + read) as the real
+        // `media.bin` write handle in `disk_reconcile.rs`, not `File::create`.
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .read(true)
+            .open(&path)
+            .unwrap();
+        // Mirrors real `media.bin` usage (`disk_reconcile.rs` calls this right after
+        // opening the write handle): without marking the file sparse first,
+        // FSCTL_QUERY_ALLOCATED_RANGES reports no allocated ranges at all for an ordinary
+        // (non-sparse) file -- also confirmed by this test actually failing on a real
+        // x86_64-pc-windows-msvc runner before this call was added.
+        assert!(mark_sparse_if_supported(&file));
         file.write_all(&[7u8; 4096]).unwrap();
         file.sync_all().unwrap();
         assert!(is_byte_range_allocated(&file, 4096, 0, 4096));
