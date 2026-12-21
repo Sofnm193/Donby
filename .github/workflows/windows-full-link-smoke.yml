@@ -131,8 +131,11 @@ jobs:
           $swresample = Resolve-FFLib "swresample"
           $swscale = Resolve-FFLib "swscale"
 
+          $bin = Join-Path $pkgRoot.FullName "bin"
+          if (-not (Test-Path $bin)) { throw "bin dir (shared DLLs) not found: $bin" }
           "inc=$inc" >> $env:GITHUB_OUTPUT
           "lib=$lib" >> $env:GITHUB_OUTPUT
+          "bin=$bin" >> $env:GITHUB_OUTPUT
           "avformat=$avformat" >> $env:GITHUB_OUTPUT
           "avcodec=$avcodec" >> $env:GITHUB_OUTPUT
           "avutil=$avutil" >> $env:GITHUB_OUTPUT
@@ -229,6 +232,16 @@ jobs:
             exit /b 1
           )
           echo Full kernel link succeeded.
+
+      - name: Copy FFmpeg shared DLLs next to the test harness (lgpl-shared build)
+        shell: pwsh
+        env:
+          FFBIN: ${{ steps.ffmpeg-paths.outputs.bin }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          Copy-Item -Path (Join-Path $env:FFBIN "*.dll") -Destination . -Force
+          Write-Host "==> Copied FFmpeg DLLs from $env:FFBIN into $(Get-Location):"
+          Get-ChildItem . -Filter *.dll | ForEach-Object { Write-Host "    $($_.Name)" }
 
       - name: Run full kernel link smoke test
         shell: pwsh
