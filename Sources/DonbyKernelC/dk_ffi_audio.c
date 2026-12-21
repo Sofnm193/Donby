@@ -395,12 +395,14 @@ bool dk_plat_audio_create(
     float effective_vol,
     void** out_aq,
     void** out_trampoline,
-    void* out_bufs[4]
+    void* out_bufs[4],
+    int32_t* out_pitch_status
 ) {
     (void)cb;
     (void)rust_ctx;
     (void)rate;
     (void)effective_vol;
+    if (out_pitch_status) *out_pitch_status = 0;
     if (out_aq) *out_aq = NULL;
     if (out_trampoline) *out_trampoline = NULL;
     if (out_bufs) {
@@ -453,9 +455,10 @@ void dk_plat_audio_stop_dispose(void** aq_ptr, void** trampoline_ptr) {
     if (trampoline_ptr) *trampoline_ptr = NULL;
 }
 
-void dk_plat_audio_set_rate(void* aq_raw, float rate) {
+int32_t dk_plat_audio_set_rate(void* aq_raw, float rate) {
     (void)aq_raw;
     (void)rate;
+    return -1;
 }
 
 void dk_plat_audio_set_volume(void* aq_raw, float vol) {

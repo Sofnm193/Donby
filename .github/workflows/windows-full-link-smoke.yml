@@ -140,24 +140,6 @@ jobs:
           "swscale=$swscale" >> $env:GITHUB_OUTPUT
           Write-Host "==> Resolved: $avformat | $avcodec | $avutil | $swresample | $swscale"
 
-      - name: DIAGNOSTIC -- preprocess dk_ffi_audio.c (investigate C4029/C2371)
-        shell: pwsh
-        env:
-          FFINC: ${{ steps.ffmpeg-paths.outputs.inc }}
-        run: |
-          $env:KINC = "Sources\DonbyKernelC\include"
-          cl /P /C /nologo /std:c17 /I$env:KINC /I$env:FFINC Sources\DonbyKernelC\dk_ffi_audio.c
-          if (-not (Test-Path dk_ffi_audio.i)) { throw "preprocessed output not found" }
-          Write-Host "==== matches for dk_plat_audio_set_rate / dk_plat_audio_create / DKShimAqCallbackFn ===="
-          Select-String -Path dk_ffi_audio.i -Pattern "dk_plat_audio_set_rate|dk_plat_audio_create|DKShimAqCallbackFn" -Context 1,1 |
-            ForEach-Object {
-              $_.Context.PreContext | ForEach-Object { Write-Host "  $_" }
-              Write-Host ">>$($_.Line)"
-              $_.Context.PostContext | ForEach-Object { Write-Host "  $_" }
-              Write-Host "----"
-            }
-          exit 1
-
       - name: Cache libbluray/libudfread (meson/MSVC build)
         id: discdeps-cache
         uses: actions/cache@v4
