@@ -42,6 +42,113 @@ jobs:
         with:
           arch: x64
 
+      - name: Diagnose uuid.lib GUID symbol definitions (WASAPI IIDs)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $libPaths = $env:LIB -split ';' | Where-Object { $_ -ne '' }
+          $found = $null
+          foreach ($p in $libPaths) {
+            $candidate = Join-Path $p "uuid.lib"
+            if (Test-Path $candidate) {
+              Write-Host "FOUND uuid.lib at: $candidate"
+              if (-not $found) { $found = $candidate }
+            }
+          }
+          if (-not $found) {
+            Write-Host "uuid.lib NOT FOUND on any LIB path!"
+            exit 0
+          }
+          & dumpbin /symbols $found > uuidsyms.txt
+          Write-Host "==== grep for our 4 GUIDs in uuid.lib symbol table ===="
+          Select-String -Path uuidsyms.txt -Pattern "IID_IMMDeviceEnumerator","CLSID_MMDeviceEnumerator","IID_IAudioClient","IID_IAudioRenderClient" | ForEach-Object { Write-Host $_.Line }
+          Write-Host "---done uuid.lib diagnosis---"
+
+      - name: Diagnose real SDK header GUID mechanism (mmdeviceapi.h / audioclient.h)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $incPaths = $env:INCLUDE -split ';' | Where-Object { $_ -ne '' }
+          function Find-Header($name) {
+            foreach ($p in $incPaths) {
+              $c = Join-Path $p $name
+              if (Test-Path $c) { return $c }
+            }
+            return $null
+          }
+          $mmdev = Find-Header "mmdeviceapi.h"
+          $audioclient = Find-Header "Audioclient.h"
+          Write-Host "mmdeviceapi.h: $mmdev"
+          Write-Host "Audioclient.h: $audioclient"
+          foreach ($pair in @(@($mmdev,"IMMDeviceEnumerator"), @($mmdev,"MMDeviceEnumerator"), @($audioclient,"IAudioClient"), @($audioclient,"IAudioRenderClient"))) {
+            $file = $pair[0]; $sym = $pair[1]
+            if (-not $file) { continue }
+            Write-Host "==== $sym context in $file ===="
+            Select-String -Path $file -Pattern $sym -Context 2,2 | ForEach-Object { Write-Host $_.Line; $_.Context.PreContext + $_.Context.PostContext | ForEach-Object { Write-Host $_ } }
+          }
+          Write-Host "---done header diagnosis---"
+
+      - name: Extract exact GUID byte values from SDK headers (WASAPI IIDs/CLSID)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $incPaths = $env:INCLUDE -split ';' | Where-Object { $_ -ne '' }
+          function Find-Header($name) {
+            foreach ($p in $incPaths) {
+              $c = Join-Path $p $name
+              if (Test-Path $c) { return $c }
+            }
+            return $null
+          }
+          $mmdev = Find-Header "mmdeviceapi.h"
+          $audioclient = Find-Header "Audioclient.h"
+
+          function Extract-IID($file, $ifaceName) {
+            $text = Get-Content -Raw $file
+            $pattern = "MIDL_INTERFACE\(`"([0-9A-Fa-f-]{36})`"\)\s*\r?\n\s*$ifaceName\s*:"
+            $m = [regex]::Match($text, $pattern)
+            if ($m.Success) { return $m.Groups[1].Value } else { return "NOT_FOUND" }
+          }
+
+          Write-Host ("IID_IMMDeviceEnumerator = " + (Extract-IID $mmdev "IMMDeviceEnumerator"))
+          Write-Host ("IID_IAudioClient = " + (Extract-IID $audioclient "IAudioClient"))
+          Write-Host ("IID_IAudioRenderClient = " + (Extract-IID $audioclient "IAudioRenderClient"))
+
+          Write-Host "==== MMDeviceEnumerator coclass/CLSID context ===="
+          $mmtext = Get-Content -Raw $mmdev
+          $idx = $mmtext.IndexOf("CLSID_MMDeviceEnumerator")
+          if ($idx -ge 0) {
+            $start = [Math]::Max(0, $idx - 500)
+            $len = [Math]::Min(1000, $mmtext.Length - $start)
+            Write-Host $mmtext.Substring($start, $len)
+          }
+          Write-Host "---done GUID extraction---"
+
+      - name: Locate CLSID_MMDeviceEnumerator coclass GUID precisely
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $incPaths = $env:INCLUDE -split ';' | Where-Object { $_ -ne '' }
+          function Find-Header($name) {
+            foreach ($p in $incPaths) {
+              $c = Join-Path $p $name
+              if (Test-Path $c) { return $c }
+            }
+            return $null
+          }
+          $mmdev = Find-Header "mmdeviceapi.h"
+          $text = Get-Content -Raw $mmdev
+          $guidRe = [regex]"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+          foreach ($m in $guidRe.Matches($text)) {
+            $start = [Math]::Max(0, $m.Index - 120)
+            $len = [Math]::Min(160, $text.Length - $start)
+            $ctx = $text.Substring($start, $len) -replace "\r?\n", " "
+            if ($ctx -match "MMDeviceEnumerator") {
+              Write-Host ("GUID=" + $m.Value + "  CTX=" + $ctx)
+            }
+          }
+          Write-Host "---done CLSID precise locate---"
+
       - name: Ensure x86_64-pc-windows-msvc Rust target is installed
         shell: pwsh
         run: |
@@ -203,7 +310,7 @@ jobs:
           set DEPSINC=%DEPSPREFIX%\include
           set KINC=Sources\DonbyKernelC\include
           set INCS=/I%KINC% /I%FFINC% /I%DEPSINC%
-          for %%F in (dk_ffi_audio dk_ffi_disc dk_ffi_disc_dvd dk_ffi_shim dk_ffi_subtitle dk_ffi_thumbnail dk_ffi_video dk_ffi_video_frame dk_ffi_video_thumbnail) do (
+          for %%F in (dk_ffi_audio dk_ffi_audio_windows dk_ffi_disc dk_ffi_disc_dvd dk_ffi_shim dk_ffi_subtitle dk_ffi_thumbnail dk_ffi_video dk_ffi_video_frame dk_ffi_video_thumbnail) do (
             echo ==== compiling %%F.c ====
             cl /c /nologo /std:c17 /MD %INCS% /EHsc /FoSources\DonbyKernelC\%%F.obj Sources\DonbyKernelC\%%F.c
             if %ERRORLEVEL% neq 0 (
@@ -218,6 +325,13 @@ jobs:
             exit /b 1
           )
           echo All DonbyKernelC sources + CLI playback harness compiled clean with /MD.
+
+      - name: Diagnose GUID symbol storage in dk_ffi_audio_windows.obj
+        shell: cmd
+        run: |
+          dumpbin /symbols Sources\DonbyKernelC\dk_ffi_audio_windows.obj > guidsyms.txt
+          findstr /C:"IID_IMMDeviceEnumerator" /C:"CLSID_MMDeviceEnumerator" /C:"IID_IAudioClient" /C:"IID_IAudioRenderClient" guidsyms.txt
+          echo ---done diagnosing---
 
       - name: Link full kernel + CLI playback harness (all DonbyKernelC objects + donby_kernel_rs.lib + deps)
         shell: cmd
@@ -235,6 +349,7 @@ jobs:
           link /nologo /OUT:test_cli_playback.exe ^
             scripts\windows_ci\test_cli_playback.obj ^
             Sources\DonbyKernelC\dk_ffi_audio.obj ^
+            Sources\DonbyKernelC\dk_ffi_audio_windows.obj ^
             Sources\DonbyKernelC\dk_ffi_disc.obj ^
             Sources\DonbyKernelC\dk_ffi_disc_dvd.obj ^
             Sources\DonbyKernelC\dk_ffi_shim.obj ^
@@ -247,7 +362,7 @@ jobs:
             %AVFORMAT% %AVCODEC% %AVUTIL% %SWRESAMPLE% %SWSCALE% ^
             %DEPSLIB%\libass.a %DEPSLIBASSDEPS%\libfreetype.a %DEPSLIBASSDEPS%\libfribidi.a %DEPSLIBASSDEPS%\libharfbuzz.a %DEPSLIBASSDEPS%\libharfbuzz-subset.a %DEPSLIBASSDEPS%\libpng16.a %DEPSLIBASSDEPS%\libz.a ^
             %DEPSLIB%\bluray.lib %DEPSLIB%\udfread.lib ^
-            gdi32.lib user32.lib ws2_32.lib bcrypt.lib advapi32.lib userenv.lib ntdll.lib crypt32.lib secur32.lib ole32.lib shell32.lib synchronization.lib
+            gdi32.lib user32.lib ws2_32.lib bcrypt.lib advapi32.lib userenv.lib ntdll.lib crypt32.lib secur32.lib ole32.lib shell32.lib synchronization.lib uuid.lib
           if %ERRORLEVEL% neq 0 (
             echo Full kernel + harness link FAILED ^(exit %ERRORLEVEL%^)
             exit /b 1

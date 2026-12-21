@@ -388,88 +388,10 @@ bool dk_plat_audio_get_sample_time(void* aq_raw, int64_t* out_sample_time) {
 }
 #else
 
-bool dk_plat_audio_create(
-    DKShimAqCallbackFn cb,
-    void* rust_ctx,
-    float rate,
-    float effective_vol,
-    void** out_aq,
-    void** out_trampoline,
-    void* out_bufs[4],
-    int32_t* out_pitch_status
-) {
-    (void)cb;
-    (void)rust_ctx;
-    (void)rate;
-    (void)effective_vol;
-    if (out_pitch_status) *out_pitch_status = 0;
-    if (out_aq) *out_aq = NULL;
-    if (out_trampoline) *out_trampoline = NULL;
-    if (out_bufs) {
-        for (int i = 0; i < 4; i++) out_bufs[i] = NULL;
-    }
-    return false;
-}
-
-void dk_plat_audio_fill_and_enqueue(
-    void* aq_raw,
-    void* buf_raw,
-    void (*fill_fn)(void* ctx, float* dst, uint32_t cap_floats),
-    void* ctx
-) {
-    (void)aq_raw;
-    (void)buf_raw;
-    (void)fill_fn;
-    (void)ctx;
-}
-
-void dk_plat_audio_commit_and_enqueue(void* aq_raw, void* buf_raw) {
-    (void)aq_raw;
-    (void)buf_raw;
-}
-
-int32_t dk_plat_audio_prime_and_start(void* aq_raw) {
-    (void)aq_raw;
-    return -1;
-}
-
-int32_t dk_plat_audio_start_only(void* aq_raw) {
-    (void)aq_raw;
-    return -1;
-}
-
-void dk_plat_audio_pause(void* aq_raw) {
-    (void)aq_raw;
-}
-
-void dk_plat_audio_stop_reset(void* aq_raw) {
-    (void)aq_raw;
-}
-
-void dk_plat_audio_reset_only(void* aq_raw) {
-    (void)aq_raw;
-}
-
-void dk_plat_audio_stop_dispose(void** aq_ptr, void** trampoline_ptr) {
-    if (aq_ptr) *aq_ptr = NULL;
-    if (trampoline_ptr) *trampoline_ptr = NULL;
-}
-
-int32_t dk_plat_audio_set_rate(void* aq_raw, float rate) {
-    (void)aq_raw;
-    (void)rate;
-    return -1;
-}
-
-void dk_plat_audio_set_volume(void* aq_raw, float vol) {
-    (void)aq_raw;
-    (void)vol;
-}
-
-bool dk_plat_audio_get_sample_time(void* aq_raw, int64_t* out_sample_time) {
-    (void)aq_raw;
-    (void)out_sample_time;
-    return false;
-}
+// Real Windows dk_plat_audio_* implementation (WASAPI) now lives in its own
+// file, dk_ffi_audio_windows.c (same split precedent as
+// dk_ffi_video_frame.c/dk_ffi_video_thumbnail.c) -- see that file's header
+// comment for the full design. This used to be an unconditional-failure stub
+// here; see git history if you need it back.
 
 #endif
