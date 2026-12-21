@@ -202,6 +202,27 @@ impl DKPlayer {
             )
         };
         if !ok || aq.is_null() {
+            // dk_plat_audio_create failing is not a transient "queue exists but
+            // AudioQueueStart keeps erroring" case (that is handled separately via
+            // audio_start_fail_count / the `fails >= 6` fallback below) -- it means this
+            // platform build has no audio output path at all (e.g. the Windows PAL's
+            // dk_plat_audio_create is a permanent stub today; see ADR-008). Previously
+            // this just returned false and both call sites (audio_decode_worker,
+            // tracks.rs track-switch) silently discarded it, leaving audio_queue_ptr
+            // permanently null WITHOUT ever setting audio_hal_disabled -- so
+            // try_start_audio_queue_if_ready's is_null() bail-out ran forever, buffered
+            // audio samples could never drain, and the Playing -> Ended transition
+            // (which requires audio_eof && buffered_audio_samples <= 0 whenever an audio
+            // stream is selected) could never fire. Apply the same disable + fall back to
+            // the system presentation clock used below for repeated start failures.
+            self.audio_hal_disabled.store(true, Ordering::Release);
+            let fb_pts = load_f64(&self.clock.current_pos_bits).max(0.0);
+            store_f64(&self.clock.ext_clock_base_pts_bits, fb_pts);
+            self.clock.ext_clock_start_ns.store(steady_now_ns(), Ordering::Relaxed);
+            emit_log(
+                1,
+                "DKEngine: Falling back to system presentation clock -- platform audio queue creation failed (dk_plat_audio_create)",
+            );
             return false;
         }
         audio_control::log_aq_status("time-pitch setup", pitch_status);
