@@ -34,7 +34,8 @@
   - `demux.rs` — `demux_worker`, buffer backpressure, DoVi probe, `execute_pending_seek`.
   - `video.rs` — VT callbacks, software fallback, `video_decode_worker`, `acquire_frame`, `extract_video_thumbnail`.
   - `thumbnail.rs` — Persistent `DKThumbnailer` C ABI (`dk_thumbnailer_create_from_path`, `dk_thumbnailer_create_from_store`, `dk_thumbnailer_has_index`, `dk_thumbnailer_ensure_index`, `dk_thumbnailer_extract`, `dk_thumbnailer_extract_with_fetch`, `dk_thumbnailer_destroy`) with cache-only + on-demand fetch `StoreReadCtx` over `Arc<DKChunkStore>` (`retain_reader`/`release_reader`, deferred `Cues` index loading, `cues_poisoned` recovery, and `had_miss` tracking).
-  - `audio.rs` — AQ trampolines, `stop_reset_audio_queue`/`stop_dispose_audio_queue`, clock, `audio_decode_worker`, playback controls.
+  - `audio.rs` — AQ trampolines, `stop_reset_audio_queue`/`stop_dispose_audio_queue`, `audio_decode_worker`, playback controls.
+  - `audio_clock.rs` — Master/audio clock reads (`get_audio_clock`, `get_master_clock`) and `fill_audio_buffer`, split out of `audio.rs` to stay under AGENTS.md's 800-line cap.
   - `audio_control.rs` — Per-player `"donby-aq-ctrl"` background worker for non-blocking `AudioQueuePause`/`AudioQueueStart` and `rate_dirty` `PlayRate` dispatch, seek barriers, and teardown sync.
   - `tracks.rs` — Auto-subtitle scoring, subtitle packet history, track/chapter getters, `select_track`.
   - `c_api.rs` — 41 `#[no_mangle] extern "C" fn dk_*` thin ABI wrappers (including `dk_player_get_rate`, `dk_player_is_seeking`, `dk_player_copy_last_open_error`, and `dk_player_notify_metal_first_frame` `[StartupTiming]` emitter).
