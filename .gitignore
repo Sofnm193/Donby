@@ -13,3 +13,6 @@ docs/agent/local/
 **/.DS_Store
 *.xcuserdata
 _site/
+
+# Local-only live CI monitoring dashboard (gh CLI based); never meant to be committed.
+.ci-dashboard/
