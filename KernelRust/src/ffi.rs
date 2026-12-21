@@ -1,4 +1,4 @@
-use crate::abi::{ CGImageRef, CVPixelBufferRef, DKChapterInfo, DKGpuColorUniforms };
+use crate::abi::{ NativeImageRef, NativeFrameRef, DKChapterInfo, DKGpuColorUniforms };
 use std::ffi::{ c_char, c_int, c_longlong, c_void };
 
 #[repr(C)]
@@ -212,11 +212,11 @@ extern "C" {
         out_is_hdr: *mut bool,
         out_is_dovi: *mut bool,
         out_cs_label: *mut c_char,
-    ) -> CVPixelBufferRef;
+    ) -> NativeFrameRef;
     pub fn dk_plat_video_release_sw_resources(sws: *mut *mut c_void, pool: *mut *mut c_void);
-    pub fn dk_plat_frame_retain(pb: CVPixelBufferRef);
-    pub fn dk_plat_frame_release(pb: CVPixelBufferRef);
-    pub fn dk_shim_extract_thumbnail(path: *const c_char, target_sec: f64) -> CGImageRef;
+    pub fn dk_plat_frame_retain(pb: NativeFrameRef);
+    pub fn dk_plat_frame_release(pb: NativeFrameRef);
+    pub fn dk_shim_extract_thumbnail(path: *const c_char, target_sec: f64) -> NativeImageRef;
     pub fn dk_shim_thumbnailer_open_path(path: *const c_char) -> *mut c_void;
     pub fn dk_shim_thumbnailer_open_custom_io(
         io_opaque: *mut c_void,
@@ -229,7 +229,7 @@ extern "C" {
         max_width: i32,
         max_pts_delta_sec: f64,
         cache_miss_flag: *const bool,
-    ) -> CGImageRef;
+    ) -> NativeImageRef;
     pub fn dk_shim_thumbnailer_has_index(raw_thumb: *const c_void) -> bool;
     pub fn dk_shim_thumbnailer_load_index(raw_thumb: *mut c_void) -> bool;
     pub fn dk_shim_thumbnailer_close(raw_thumb: *mut c_void);
@@ -496,12 +496,15 @@ impl Drop for AvFrame {
     }
 }
 
-/// RAII wrapper for retained `CVPixelBufferRef`.
-pub struct OwnedPixelBuffer(pub CVPixelBufferRef);
-unsafe impl Send for OwnedPixelBuffer {}
+/// RAII wrapper for a retained `NativeFrameRef` (`CVPixelBufferRef` on Apple).
+/// NOTE: retain/release still call the existing `dk_shim_*_pixbuf` C shims; the
+/// switch to `dk_plat_frame_retain/release` lands with the hw-decode backend step
+/// (ADR-008 4.1) once `struct DKFrame` actually exists on the Windows side.
+pub struct OwnedNativeFrame(pub NativeFrameRef);
+unsafe impl Send for OwnedNativeFrame {}
 
-impl OwnedPixelBuffer {
-    pub fn retain_raw(&self) -> CVPixelBufferRef {
+impl OwnedNativeFrame {
+    pub fn retain_raw(&self) -> NativeFrameRef {
         if !self.0.is_null() {
             unsafe { dk_plat_frame_retain(self.0) };
         }
@@ -509,13 +512,13 @@ impl OwnedPixelBuffer {
     }
 }
 
-impl Clone for OwnedPixelBuffer {
+impl Clone for OwnedNativeFrame {
     fn clone(&self) -> Self {
         Self(self.retain_raw())
     }
 }
 
-impl Drop for OwnedPixelBuffer {
+impl Drop for OwnedNativeFrame {
     fn drop(&mut self) {
         if !self.0.is_null() {
             unsafe { dk_plat_frame_release(self.0) };

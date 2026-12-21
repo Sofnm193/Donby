@@ -1,4 +1,4 @@
-use crate::abi::CGImageRef;
+use crate::abi::NativeImageRef;
 use crate::ffi::{
     dk_shim_thumbnailer_close, dk_shim_thumbnailer_extract, dk_shim_thumbnailer_has_index,
     dk_shim_thumbnailer_load_index, dk_shim_thumbnailer_open_custom_io,
@@ -416,7 +416,7 @@ pub unsafe extern "C" fn dk_thumbnailer_extract(
     target_sec: f64,
     max_width: i32,
     max_pts_delta_sec: f64,
-) -> CGImageRef {
+) -> NativeImageRef {
     dk_thumbnailer_extract_with_fetch(
         thumb,
         target_sec,
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn dk_thumbnailer_extract_with_fetch(
     fetch_opaque: *mut c_void,
     fetch_chunk_cb: Option<DKThumbnailFetchChunkFn>,
     max_fetch_chunks: i32,
-) -> CGImageRef {
+) -> NativeImageRef {
     if thumb.is_null() {
         return ptr::null_mut();
     }

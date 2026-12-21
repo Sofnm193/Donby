@@ -20,7 +20,7 @@
 #![cfg(all(test, windows))]
 #![allow(unused_variables)]
 
-use crate::abi::{CGImageRef, CVPixelBufferRef, DKChapterInfo, DKGpuColorUniforms};
+use crate::abi::{NativeImageRef, NativeFrameRef, DKChapterInfo, DKGpuColorUniforms};
 use crate::ffi::{
     DKShimAqCallbackFn, DKShimStreamMeta, DKShimSubBitmapBeginCb, DKShimSubBitmapEndCb,
     DKShimSubBitmapRectCb, DKShimSubTextCb,
@@ -225,17 +225,17 @@ pub unsafe extern "C" fn dk_shim_process_video_frame(
     _out_is_hdr: *mut bool,
     _out_is_dovi: *mut bool,
     _out_cs_label: *mut c_char,
-) -> CVPixelBufferRef {
+) -> NativeFrameRef {
     std::ptr::null_mut()
 }
 #[no_mangle]
 pub extern "C" fn dk_plat_video_release_sw_resources(_sws: *mut *mut c_void, _pool: *mut *mut c_void) {}
 #[no_mangle]
-pub extern "C" fn dk_plat_frame_retain(_pb: CVPixelBufferRef) {}
+pub extern "C" fn dk_plat_frame_retain(_pb: NativeFrameRef) {}
 #[no_mangle]
-pub extern "C" fn dk_plat_frame_release(_pb: CVPixelBufferRef) {}
+pub extern "C" fn dk_plat_frame_release(_pb: NativeFrameRef) {}
 #[no_mangle]
-pub extern "C" fn dk_shim_extract_thumbnail(_path: *const c_char, _target_sec: f64) -> CGImageRef {
+pub extern "C" fn dk_shim_extract_thumbnail(_path: *const c_char, _target_sec: f64) -> NativeImageRef {
     std::ptr::null_mut()
 }
 #[no_mangle]
@@ -257,7 +257,7 @@ pub extern "C" fn dk_shim_thumbnailer_extract(
     _max_width: i32,
     _max_pts_delta_sec: f64,
     _cache_miss_flag: *const bool,
-) -> CGImageRef {
+) -> NativeImageRef {
     std::ptr::null_mut()
 }
 #[no_mangle]

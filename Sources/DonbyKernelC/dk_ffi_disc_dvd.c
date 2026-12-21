@@ -1,15 +1,10 @@
 #include "dk_ffi_disc_internal.h"
 
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
-#include <strings.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <libavutil/dict.h>
 #include <libavutil/error.h>
@@ -87,9 +82,9 @@ static int dk_disc_block_read_locked(
 int dk_disc_bd_read_blocks(void* handle, void* buf, int lba, int num_blocks) {
     DKDiscBlockSrc* src = (DKDiscBlockSrc*)handle;
     if (!src || lba < 0 || num_blocks <= 0) return -1;
-    pthread_mutex_lock(&src->io_mtx);
+    dk_plat_mutex_lock(&src->io_mtx);
     int ret = dk_disc_block_read_locked(src, (uint64_t)(uint32_t)lba, buf, (uint32_t)num_blocks);
-    pthread_mutex_unlock(&src->io_mtx);
+    dk_plat_mutex_unlock(&src->io_mtx);
     return ret;
 }
 
@@ -104,9 +99,9 @@ static int dk_disc_udf_read(
     (void)flags;
     DKDiscUdfInput* uin = (DKDiscUdfInput*)in;
     if (!uin || !uin->src) return -1;
-    pthread_mutex_lock(&uin->src->io_mtx);
+    dk_plat_mutex_lock(&uin->src->io_mtx);
     int ret = dk_disc_block_read_locked(uin->src, (uint64_t)lba, buf, nblocks);
-    pthread_mutex_unlock(&uin->src->io_mtx);
+    dk_plat_mutex_unlock(&uin->src->io_mtx);
     return ret;
 }
 
@@ -134,7 +129,7 @@ int dk_disc_init_remote_block_src(
 ) {
     DKDiscBlockSrc* src = &disc->block_src;
     memset(src, 0, sizeof(*src));
-    pthread_mutex_init(&src->io_mtx, NULL);
+    dk_plat_mutex_init(&src->io_mtx);
     disc->has_block_src = true;
     src->opaque = opaque;
     src->interrupt_cb = interrupt_cb;
@@ -148,7 +143,7 @@ int dk_disc_init_remote_block_src(
             src->total_bytes = (sz > 0) ? sz : 0;
             return 0;
         }
-        if (!url || (strncasecmp(url, "http://", 7) != 0 && strncasecmp(url, "https://", 8) != 0)) {
+        if (!url || (dk_plat_strncasecmp(url, "http://", 7) != 0 && dk_plat_strncasecmp(url, "https://", 8) != 0)) {
             if (err_buf && err_cap > 0) {
                 snprintf(err_buf, err_cap, "Seekable stream required for remote ISO playback");
             }
@@ -188,10 +183,10 @@ int dk_disc_init_remote_block_src(
 static bool dk_disc_parse_vts_name(const char* name, int* out_ts, int* out_part) {
     // Match VTS_XX_Y.VOB (case-insensitive), Y in 1..9 (skip menu _0.VOB)
     if (!name || strlen(name) != 12) return false;
-    if (strncasecmp(name, "VTS_", 4) != 0) return false;
+    if (dk_plat_strncasecmp(name, "VTS_", 4) != 0) return false;
     if (!isdigit((unsigned char)name[4]) || !isdigit((unsigned char)name[5])) return false;
     if (name[6] != '_' || name[7] < '1' || name[7] > '9') return false;
-    if (strcasecmp(name + 8, ".VOB") != 0) return false;
+    if (dk_plat_strcasecmp(name + 8, ".VOB") != 0) return false;
     int ts = (name[4] - '0') * 10 + (name[5] - '0');
     if (ts < 1 || ts > 99) return false;
     *out_ts = ts;
@@ -236,7 +231,7 @@ bool dk_disc_open_dvd_udf(DKDiscContext* disc, const char* local_iso_path) {
         if (root) {
             struct udfread_dirent ent;
             while (udfread_readdir(root, &ent) != NULL) {
-                if (ent.d_type == UDF_DT_DIR && ent.d_name && strcasecmp(ent.d_name, "VIDEO_TS") == 0) {
+                if (ent.d_type == UDF_DT_DIR && ent.d_name && dk_plat_strcasecmp(ent.d_name, "VIDEO_TS") == 0) {
                     vts_dir = udfread_opendir_at(root, ent.d_name);
                     break;
                 }
@@ -315,28 +310,28 @@ bool dk_disc_open_dvd_udf(DKDiscContext* disc, const char* local_iso_path) {
 }
 
 bool dk_disc_open_dvd_dir(DKDiscContext* disc, const char* video_ts_dir) {
-    DIR* d = opendir(video_ts_dir);
-    if (!d) return false;
+    dk_plat_dir_iter_t it;
+    if (!dk_plat_dir_iter_open(&it, video_ts_dir)) return false;
 
     int64_t ts_totals[100] = {0};
     int64_t part_sizes[100][10] = {{0}};
     char part_names[100][10][16];
     memset(part_names, 0, sizeof(part_names));
 
-    struct dirent* ent;
-    while ((ent = readdir(d)) != NULL) {
+    const char* name;
+    while ((name = dk_plat_dir_iter_next(&it)) != NULL) {
         int ts = 0, part = 0;
-        if (!dk_disc_parse_vts_name(ent->d_name, &ts, &part)) continue;
+        if (!dk_disc_parse_vts_name(name, &ts, &part)) continue;
         char full[PATH_MAX];
-        snprintf(full, sizeof(full), "%s/%s", video_ts_dir, ent->d_name);
-        struct stat st;
-        if (stat(full, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) {
-            ts_totals[ts] += (int64_t)st.st_size;
-            part_sizes[ts][part] = (int64_t)st.st_size;
-            snprintf(part_names[ts][part], sizeof(part_names[ts][part]), "%s", ent->d_name);
+        snprintf(full, sizeof(full), "%s/%s", video_ts_dir, name);
+        int64_t fsz = dk_plat_file_size(full);
+        if (fsz > 0) {
+            ts_totals[ts] += fsz;
+            part_sizes[ts][part] = fsz;
+            snprintf(part_names[ts][part], sizeof(part_names[ts][part]), "%s", name);
         }
     }
-    closedir(d);
+    dk_plat_dir_iter_close(&it);
 
     int best_ts = dk_disc_pick_best_titleset(ts_totals);
     if (best_ts < 0) return false;
@@ -347,7 +342,7 @@ bool dk_disc_open_dvd_dir(DKDiscContext* disc, const char* video_ts_dir) {
         if (part_sizes[best_ts][part] <= 0 || !part_names[best_ts][part][0]) continue;
         char full[PATH_MAX];
         snprintf(full, sizeof(full), "%s/%s", video_ts_dir, part_names[best_ts][part]);
-        int fd = open(full, O_RDONLY);
+        int fd = dk_plat_open_ro(full);
         if (fd < 0) continue;
         disc->vob_segs[seg_idx].start_offset = cursor;
         disc->vob_segs[seg_idx].size = part_sizes[best_ts][part];
@@ -383,7 +378,7 @@ int dk_disc_dvd_avio_read(DKDiscContext* disc, uint8_t* buf, int buf_size) {
                 }
                 n = udfread_file_read(seg->udf_file, buf, to_read);
             } else {
-                n = pread(seg->fd, buf, to_read, (off_t)seg_off);
+                n = dk_plat_pread(seg->fd, buf, to_read, seg_off);
             }
             if (n > 0) {
                 disc->vob_pos += (int64_t)n;
@@ -414,3 +409,4 @@ int64_t dk_disc_dvd_avio_seek(DKDiscContext* disc, int64_t offset, int whence) {
     disc->vob_pos = target;
     return target;
 }
+

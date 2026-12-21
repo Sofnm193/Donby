@@ -1,6 +1,6 @@
 use crate::net::disk_store::{DKChunkStore, PendingWriteData, StoreMetaState};
 use crate::net::slab::global_slab_pool;
-use crate::net::{enumerate_allocated_extents, is_range_covered, write_all_at};
+use crate::net::{enumerate_allocated_extents, is_range_covered};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::sync::atomic::Ordering;
@@ -152,7 +152,7 @@ impl DKChunkStore {
                     .open(&self.media_bin_path)
                     .ok();
                 if let Some(ref wf) = st.write_file {
-                    crate::platform::mark_sparse_if_supported(wf);
+                    crate::platform::mark_sparse_if_supported(crate::platform::raw_descriptor(wf));
                 }
             }
             let off = (chunk_index as u64) * (st.chunk_size as u64);
@@ -166,7 +166,7 @@ impl DKChunkStore {
             .ok()
             .and_then(|s| s.write_file.as_ref().and_then(|f| f.try_clone().ok()));
         if let Some(wf) = write_fd_clone {
-            wrote_ok = write_all_at(&wf, pending.as_bytes(), file_offset).is_ok();
+            wrote_ok = crate::platform::write_all_at(&wf, pending.as_bytes(), file_offset).is_ok();
         }
 
         let mut bitmap_snap: Option<Vec<u8>> = None;
@@ -242,12 +242,12 @@ impl DKChunkStore {
                                     .open(&self.media_bin_path)
                                     .ok();
                                 if let Some(ref wf) = st.write_file {
-                                    crate::platform::mark_sparse_if_supported(wf);
+                                    crate::platform::mark_sparse_if_supported(crate::platform::raw_descriptor(wf));
                                 }
                             }
                             if let Some(ref wf) = st.write_file {
                                 let off = (idx as u64) * (st.chunk_size as u64);
-                                if write_all_at(wf, &bytes, off).is_ok() {
+                                if crate::platform::write_all_at(wf, &bytes, off).is_ok() {
                                     st.set_bit(idx);
                                     folded_any = true;
                                 }
@@ -292,7 +292,7 @@ impl DKChunkStore {
                 st.bitmap_dirty = true;
             } else if let Ok(rf) = File::open(&self.media_bin_path) {
                 let logical_size = rf.metadata().map(|m| m.len()).unwrap_or(0);
-                let extents = enumerate_allocated_extents(&rf, logical_size);
+                let extents = enumerate_allocated_extents(crate::platform::raw_descriptor(&rf), logical_size);
                 let chunk_sz = st.chunk_size as u64;
                 let mut valid_words = vec![0u64; st.completed_words.len()];
                 let mut valid_count = 0usize;

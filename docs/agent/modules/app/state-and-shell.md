@@ -1,6 +1,6 @@
 # App Sub-Map: Entry, Window Shell, AppState & Extension Seam
 
-> Last synced: `v2.2.30`. Parent: [app/INDEX.md](INDEX.md). Covers 15 files: `DonbyApp.swift`, `MainWindowView.swift`, `SidebarReorderSupport.swift`, `LogViewerSheet.swift`, `TraktBrowserAuthCoordinator.swift`, `TraktSyncManager.swift`, `Extensions/DonbyAppExtension.swift`, and `AppState.swift` + 7 extensions.
+> Last synced: `v2.2.39`. Parent: [app/INDEX.md](INDEX.md). Covers 15 files: `DonbyApp.swift`, `MainWindowView.swift`, `SidebarReorderSupport.swift`, `LogViewerSheet.swift`, `TraktBrowserAuthCoordinator.swift`, `TraktSyncManager.swift`, `Extensions/DonbyAppExtension.swift`, and `AppState.swift` + 7 extensions.
 
 ## 1. File Inventory & Responsibilities
 - `Sources/DonbyApp/DonbyApp.swift` — `AppDelegate` (auto-detaches residual mounted DMGs on launch, single-instance hygiene, `donby://` URL scheme dispatch), `DonbyApp` root scene (calls `dk_net_init_tls_ca()` once on main thread in `init()` before `AppState` spawns worker threads; binds root window `preferredColorScheme` to `appState.colorScheme` to avoid light/dark flashes).

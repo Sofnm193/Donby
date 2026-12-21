@@ -1,6 +1,6 @@
 # Module Map: Metal EDR Video Renderer (`DonbyMetalRenderer`)
 
-> Last synced: `v2.2.30`. Load this doc for CVDisplayLink presentation, Metal shaders, HDR10/Dolby Vision EDR tone mapping, adaptive SDR-to-HDR ITM v2, Super Frame optical-flow MCFI interpolation, discrete/dual-GPU display routing, GPU snapshots, first-frame callbacks, and subtitle overlay rendering.
+> Last synced: `v2.2.39`. Load this doc for CVDisplayLink presentation, Metal shaders, HDR10/Dolby Vision EDR tone mapping, adaptive SDR-to-HDR ITM v2, Super Frame optical-flow MCFI interpolation, discrete/dual-GPU display routing, GPU snapshots, first-frame callbacks, and subtitle overlay rendering.
 
 ## 1. File Inventory & Core Symbols
 - `Sources/DonbyMetalRenderer/DKVideoColorOverride.swift`

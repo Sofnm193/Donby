@@ -1,6 +1,6 @@
 # Module Map: Turbo Cache, Streaming & Network (`DonbyNetwork`)
 
-> Last synced: `v2.2.30`. Load this doc for `DonbyNetwork` streaming, seek latency, HTTP/2 Range, Architecture 2A `KernelRust` slab/sparse caching, intent-aware preloading (`PlaybackIntentCoordinator`), route warm store (`NetworkRouteWarmStore`), Emby API (including standard Emby fallback when UHD extension is disabled, native BoxSet membership, TMDB Collection cross-server aggregation, and cross-server person profile/filmography/avatar fallback), Trakt API v2 sync/scrobble (`TraktClient`), Universal Watch Party transports & cross-server media matching, offline downloads, and channel-aware auto-updates. For optional `DonbyUHDModule` & `Modules/UHD`, load [uhd-module.md](uhd-module.md).
+> Last synced: `v2.2.39`. Load this doc for `DonbyNetwork` streaming, seek latency, HTTP/2 Range, Architecture 2A `KernelRust` slab/sparse caching, intent-aware preloading (`PlaybackIntentCoordinator`), route warm store (`NetworkRouteWarmStore`), Emby API (including standard Emby fallback when UHD extension is disabled, native BoxSet membership, TMDB Collection cross-server aggregation, and cross-server person profile/filmography/avatar fallback), Trakt API v2 sync/scrobble (`TraktClient`), Universal Watch Party transports & cross-server media matching, offline downloads, and channel-aware auto-updates. For optional `DonbyUHDModule` & `Modules/UHD`, load [uhd-module.md](uhd-module.md).
 
 | If your task involves... | File | Entry Symbols |
 | :--- | :--- | :--- |

@@ -1,0 +1,270 @@
+name: Windows Full Kernel Link Smoke Test (DonbyKernelC + donby_kernel_rs, MSVC link)
+
+# Throwaway validation workflow (temporary branch full-link-ci-validate -- see
+# commit history / git log for cleanup once this is resolved one way or the
+# other). Answers one question none of the existing Windows smoke tests cover:
+# does the ENTIRE C shim (Sources/DonbyKernelC/*.c) compile and link, as one
+# binary, against donby_kernel_rs.lib (Rust kernel, full-kernel feature) plus
+# every native dependency (FFmpeg, libass, libbluray, libudfread)?
+#
+# Existing coverage, and why none of it answers this:
+#   - windows-kernel-rust-smoke.yml: builds/tests KernelRust with
+#     --no-default-features, which excludes every module that declares the
+#     dk_shim_*/dk_plat_*/ass_* externs this workflow must resolve.
+#   - windows-libass-smoke.yml: link+runs libass completely standalone --
+#     never touches DonbyKernelC or donby_kernel_rs.lib.
+#   - windows-disc-smoke.yml: compiles (object-only, NO link) just
+#     dk_ffi_disc.c/dk_ffi_disc_dvd.c.
+#
+# scripts/windows_ci/test_full_kernel_link.c is a trivial program (create +
+# destroy one DKPlayer). Its own logic is not really the point -- passing
+# every DonbyKernelC .obj explicitly on the link.exe command line is: unlike
+# objects pulled lazily out of a .lib archive, link.exe must resolve every
+# external symbol referenced by an .obj given directly on its command line,
+# whether or not main() ever reaches the function that references it. That is
+# what makes a clean link here mean something.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-full-link-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full-link-smoke-test:
+    name: Compile + link full DonbyKernelC + donby_kernel_rs (MSVC)
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Ensure x86_64-pc-windows-msvc Rust target is installed
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo registry + KernelRust build artifacts (full-kernel)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\.cargo\registry
+            ~\.cargo\git
+            KernelRust\target
+          key: kernelrust-windows-msvc-fullkernel-${{ hashFiles('KernelRust/Cargo.lock') }}-v1
+          restore-keys: |
+            kernelrust-windows-msvc-fullkernel-
+
+      - name: cargo build --release (donby_kernel_rs, full-kernel, x86_64-pc-windows-msvc)
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path KernelRust\Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed (exit $LASTEXITCODE)" }
+          $lib = "KernelRust\target\x86_64-pc-windows-msvc\release\donby_kernel_rs.lib"
+          if (-not (Test-Path $lib)) { throw "expected staticlib output not found: $lib" }
+          Write-Host "==> Built $lib"
+
+      - name: Resolve latest BtbN FFmpeg Windows (lgpl, shared) release asset
+        id: ffmpeg-release
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -like "ffmpeg-n*-latest-win64-lgpl-shared-*.zip" } | Select-Object -First 1
+          if (-not $asset) {
+            throw "No ffmpeg-n*-latest-win64-lgpl-shared-*.zip asset found in BtbN/FFmpeg-Builds latest release"
+          }
+          "url=$($asset.browser_download_url)" >> $env:GITHUB_OUTPUT
+          "name=$($asset.name)" >> $env:GITHUB_OUTPUT
+
+      - name: Cache FFmpeg Windows dev package
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\ffmpeg-windows
+          key: ffmpeg-windows-${{ steps.ffmpeg-release.outputs.name }}
+
+      - name: Download & extract FFmpeg Windows dev package
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $zipPath = Join-Path $env:RUNNER_TEMP "ffmpeg-win.zip"
+          Invoke-WebRequest -Uri "${{ steps.ffmpeg-release.outputs.url }}" -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath "${{ runner.temp }}\ffmpeg-windows" -Force
+
+      - name: Resolve FFmpeg include/lib dirs and import libraries
+        id: ffmpeg-paths
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkgRoot = Get-ChildItem "${{ runner.temp }}\ffmpeg-windows" -Directory | Select-Object -First 1
+          $inc = Join-Path $pkgRoot.FullName "include"
+          $lib = Join-Path $pkgRoot.FullName "lib"
+          if (-not (Test-Path (Join-Path $inc "libavformat\avformat.h"))) {
+            throw "libavformat/avformat.h not found under $inc -- unexpected FFmpeg package layout"
+          }
+          if (-not (Test-Path $lib)) { throw "lib dir not found: $lib" }
+          Write-Host "==> FFmpeg lib dir contents:"
+          Get-ChildItem $lib -Filter *.lib | ForEach-Object { Write-Host "    $($_.Name)" }
+
+          function Resolve-FFLib($name) {
+            $exact = Join-Path $lib "$name.lib"
+            if (Test-Path $exact) { return $exact }
+            $fallback = Get-ChildItem $lib -Filter "$name*.lib" | Select-Object -First 1
+            if ($fallback) { return $fallback.FullName }
+            throw "no .lib found for '$name' under $lib (looked for $name.lib and $name*.lib)"
+          }
+
+          $avformat = Resolve-FFLib "avformat"
+          $avcodec = Resolve-FFLib "avcodec"
+          $avutil = Resolve-FFLib "avutil"
+          $swresample = Resolve-FFLib "swresample"
+          $swscale = Resolve-FFLib "swscale"
+
+          $bin = Join-Path $pkgRoot.FullName "bin"
+          if (-not (Test-Path $bin)) { throw "bin dir (shared DLLs) not found: $bin" }
+          "inc=$inc" >> $env:GITHUB_OUTPUT
+          "lib=$lib" >> $env:GITHUB_OUTPUT
+          "bin=$bin" >> $env:GITHUB_OUTPUT
+          "avformat=$avformat" >> $env:GITHUB_OUTPUT
+          "avcodec=$avcodec" >> $env:GITHUB_OUTPUT
+          "avutil=$avutil" >> $env:GITHUB_OUTPUT
+          "swresample=$swresample" >> $env:GITHUB_OUTPUT
+          "swscale=$swscale" >> $env:GITHUB_OUTPUT
+          Write-Host "==> Resolved: $avformat | $avcodec | $avutil | $swresample | $swscale"
+
+      - name: Cache libbluray/libudfread (meson/MSVC build)
+        id: discdeps-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\donby-deps-windows
+          key: discdeps-windows-udfread1.2.0-bluray1.5.0-v1
+
+      - name: Build libbluray + libudfread
+        if: steps.discdeps-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: pwsh -File scripts/build_media_deps_windows.ps1 -DepsPrefix "${{ runner.temp }}\donby-deps-windows"
+
+      - name: Cache libass (meson/MSVC build)
+        id: libass-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\donby-deps-windows
+          key: libass-windows-0.17.5-directwrite-gdi-v1
+
+      - name: Build libass
+        if: steps.libass-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: pwsh -File scripts/build_libass_windows.ps1 -DepsPrefix "${{ runner.temp }}\donby-deps-windows"
+
+      - name: List donby-deps-windows tree (debug aid)
+        shell: pwsh
+        run: |
+          Get-ChildItem -Recurse "${{ runner.temp }}\donby-deps-windows" -File |
+            ForEach-Object { Write-Host $_.FullName }
+
+      - name: Compile all Sources/DonbyKernelC/*.c (MSVC, /MD)
+        shell: cmd
+        env:
+          FFINC: ${{ steps.ffmpeg-paths.outputs.inc }}
+          DEPSPREFIX: ${{ runner.temp }}\donby-deps-windows
+        run: |
+          set DEPSINC=%DEPSPREFIX%\include
+          set KINC=Sources\DonbyKernelC\include
+          set INCS=/I%KINC% /I%FFINC% /I%DEPSINC%
+          for %%F in (dk_ffi_audio dk_ffi_disc dk_ffi_disc_dvd dk_ffi_shim dk_ffi_subtitle dk_ffi_thumbnail dk_ffi_video dk_ffi_video_frame dk_ffi_video_thumbnail) do (
+            echo ==== compiling %%F.c ====
+            cl /c /nologo /std:c17 /MD %INCS% /EHsc /FoSources\DonbyKernelC\%%F.obj Sources\DonbyKernelC\%%F.c
+            if %ERRORLEVEL% neq 0 (
+              echo %%F.c failed to compile ^(exit %ERRORLEVEL%^)
+              exit /b 1
+            )
+          )
+          echo ==== compiling test_full_kernel_link.c ====
+          cl /c /nologo /std:c17 /MD %INCS% /EHsc /Foscripts\windows_ci\test_full_kernel_link.obj scripts\windows_ci\test_full_kernel_link.c
+          if %ERRORLEVEL% neq 0 (
+            echo test_full_kernel_link.c failed to compile ^(exit %ERRORLEVEL%^)
+            exit /b 1
+          )
+          echo All DonbyKernelC sources + test harness compiled clean with /MD.
+
+      - name: Link full kernel (all DonbyKernelC objects + donby_kernel_rs.lib + deps)
+        shell: cmd
+        env:
+          AVFORMAT: ${{ steps.ffmpeg-paths.outputs.avformat }}
+          AVCODEC: ${{ steps.ffmpeg-paths.outputs.avcodec }}
+          AVUTIL: ${{ steps.ffmpeg-paths.outputs.avutil }}
+          SWRESAMPLE: ${{ steps.ffmpeg-paths.outputs.swresample }}
+          SWSCALE: ${{ steps.ffmpeg-paths.outputs.swscale }}
+          DEPSPREFIX: ${{ runner.temp }}\donby-deps-windows
+        run: |
+          set DEPSLIB=%DEPSPREFIX%\lib
+          set DEPSLIBASSDEPS=%DEPSLIB%\libass-deps
+          set RUSTLIB=KernelRust\target\x86_64-pc-windows-msvc\release\donby_kernel_rs.lib
+          link /nologo /OUT:test_full_kernel_link.exe ^
+            scripts\windows_ci\test_full_kernel_link.obj ^
+            Sources\DonbyKernelC\dk_ffi_audio.obj ^
+            Sources\DonbyKernelC\dk_ffi_disc.obj ^
+            Sources\DonbyKernelC\dk_ffi_disc_dvd.obj ^
+            Sources\DonbyKernelC\dk_ffi_shim.obj ^
+            Sources\DonbyKernelC\dk_ffi_subtitle.obj ^
+            Sources\DonbyKernelC\dk_ffi_thumbnail.obj ^
+            Sources\DonbyKernelC\dk_ffi_video.obj ^
+            Sources\DonbyKernelC\dk_ffi_video_frame.obj ^
+            Sources\DonbyKernelC\dk_ffi_video_thumbnail.obj ^
+            %RUSTLIB% ^
+            %AVFORMAT% %AVCODEC% %AVUTIL% %SWRESAMPLE% %SWSCALE% ^
+            %DEPSLIB%\libass.a %DEPSLIBASSDEPS%\libfreetype.a %DEPSLIBASSDEPS%\libfribidi.a %DEPSLIBASSDEPS%\libharfbuzz.a %DEPSLIBASSDEPS%\libharfbuzz-subset.a %DEPSLIBASSDEPS%\libpng16.a %DEPSLIBASSDEPS%\libz.a ^
+            %DEPSLIB%\bluray.lib %DEPSLIB%\udfread.lib ^
+            gdi32.lib user32.lib ws2_32.lib bcrypt.lib advapi32.lib userenv.lib ntdll.lib crypt32.lib secur32.lib ole32.lib shell32.lib synchronization.lib
+          if %ERRORLEVEL% neq 0 (
+            echo Full kernel link FAILED ^(exit %ERRORLEVEL%^)
+            exit /b 1
+          )
+          echo Full kernel link succeeded.
+
+      - name: Copy runtime DLLs next to the test harness (FFmpeg lgpl-shared + libbluray/libudfread meson shared build)
+        shell: pwsh
+        env:
+          FFBIN: ${{ steps.ffmpeg-paths.outputs.bin }}
+          DEPSPREFIX: ${{ runner.temp }}\donby-deps-windows
+        run: |
+          $ErrorActionPreference = "Stop"
+          # FFmpeg (BtbN lgpl-shared): avformat/avcodec/avutil/swresample/swscale/avfilter/avdevice are
+          # real DLLs, only linked above via small import .lib stubs.
+          Copy-Item -Path (Join-Path $env:FFBIN "*.dll") -Destination . -Force
+          # build_media_deps_windows.ps1 passes meson -Ddefault_library=shared, so libbluray/libudfread
+          # (bluray.lib/udfread.lib linked above) are ALSO import libs for real DLLs
+          # (bluray-*.dll/udfread-*.dll) under <DepsPrefix>\bin, not static archives -- unlike
+          # libass + its own dependency chain (freetype/fribidi/harfbuzz/libpng/zlib/icu), which are
+          # all genuinely static .a and need no DLL at runtime.
+          $depsBin = Join-Path $env:DEPSPREFIX "bin"
+          if (-not (Test-Path $depsBin)) { throw "deps bin dir not found: $depsBin" }
+          Copy-Item -Path (Join-Path $depsBin "*.dll") -Destination . -Force
+          Write-Host "==> Copied runtime DLLs from $env:FFBIN and $depsBin into $(Get-Location):"
+          Get-ChildItem . -Filter *.dll | ForEach-Object { Write-Host "    $($_.Name)" }
+
+      - name: Run full kernel link smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $output = & .\test_full_kernel_link.exe 2>&1
+          $exitCode = $LASTEXITCODE
+          Write-Host $output
+          if ($exitCode -ne 0) {
+            throw "test_full_kernel_link.exe exited with code $exitCode"
+          }
+          if (-not ($output -match [regex]::Escape("full kernel link smoke test OK"))) {
+            throw "test_full_kernel_link.exe ran (exit 0) but did not print the expected marker -- output above"
+          }
+          Write-Host "==> Full kernel link smoke test passed: dk_player_create()/dk_player_destroy() both succeeded through the fully linked kernel."

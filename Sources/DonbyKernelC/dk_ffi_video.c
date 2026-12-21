@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -16,13 +15,17 @@
 #include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
 
+#if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreVideo/CoreVideo.h>
+#endif
 
 // -----------------------------------------------------------------------------
 // Video Decoder, Color/DoVi Uniform Builder & Thumbnail Extraction
 // -----------------------------------------------------------------------------
+
+#include "dk_ffi_video_internal.h"
 
 typedef struct {
     void* rust_opaque;
@@ -184,6 +187,7 @@ static void dk_shim_set_default_sdr_uniforms(DKGpuColorUniforms* u) {
     u->lin_matrix_r2[2] = 1.0f;
 }
 
+#if defined(__APPLE__)
 static bool dk_plat_hw_pool_ensure(
     CVPixelBufferPoolRef* inout_pool, int32_t* inout_w, int32_t* inout_h,
     uint32_t* inout_fmt, int width, int height, OSType pix_fmt
@@ -228,10 +232,11 @@ static bool dk_plat_hw_pool_ensure(
     *inout_fmt = (uint32_t)pix_fmt;
     return true;
 }
+#endif // defined(__APPLE__)
 
 static void dk_shim_build_color_uniforms(
     const AVFrame* frame, const AVFormatContext* fmt, int32_t video_stream_idx,
-    uint8_t stream_dovi_profile, CVPixelBufferRef pixbuf, DKGpuColorUniforms* u,
+    uint8_t stream_dovi_profile, const void* pixbuf_native, DKGpuColorUniforms* u,
     bool* out_is_hdr, bool* out_is_dovi, char out_cs_label[32]
 ) {
     dk_shim_set_default_sdr_uniforms(u);
@@ -244,11 +249,36 @@ static void dk_shim_build_color_uniforms(
         ? fmt->streams[video_stream_idx]
         : NULL;
 
+#if defined(__APPLE__)
+    CVPixelBufferRef pixbuf = (CVPixelBufferRef)pixbuf_native;
     OSType pf = pixbuf ? CVPixelBufferGetPixelFormatType(pixbuf) : 0;
+#else
+    (void)pixbuf_native;
+#endif
+
+    // ADR-008 4.3: bit depth's primary signal is now the AVFrame's own pixel format --
+    // for a VideoToolbox hw frame (AV_PIX_FMT_VIDEOTOOLBOX) that means the underlying
+    // AVHWFramesContext::sw_format, which a future D3D11VA hwaccel exposes the same way,
+    // so this part of the judgment is already platform-shared code. The pixbuf
+    // pixel-format check is kept only as a defensive OR fallback (it can only ever add
+    // bit_depth=10, never remove it, so it cannot regress existing output) until real
+    // HDR10/HLG/DoVi hardware verification on macOS confirms it is safe to drop.
+    enum AVPixelFormat decode_fmt = (enum AVPixelFormat)frame->format;
+    if (decode_fmt == AV_PIX_FMT_VIDEOTOOLBOX && frame->hw_frames_ctx && frame->hw_frames_ctx->data) {
+        const AVHWFramesContext* hwfc = (const AVHWFramesContext*)frame->hw_frames_ctx->data;
+        decode_fmt = hwfc->sw_format;
+    }
+    const AVPixFmtDescriptor* decode_desc = av_pix_fmt_desc_get(decode_fmt);
+    bool is_10bit_avframe = decode_desc && decode_desc->comp[0].depth > 8;
+
+#if defined(__APPLE__)
     bool is_10bit_pixbuf = (pf == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
                             pf == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange ||
                             pf == 0x78343230 || pf == 0x78663230 || pf == 0x70303130);
-    u->bit_depth = is_10bit_pixbuf ? 10 : 8;
+#else
+    bool is_10bit_pixbuf = false;
+#endif
+    u->bit_depth = (is_10bit_avframe || is_10bit_pixbuf) ? 10 : 8;
 
     AVRational sar = frame->sample_aspect_ratio;
     if ((sar.num <= 0 || sar.den <= 0) && st) {
@@ -270,6 +300,7 @@ static void dk_shim_build_color_uniforms(
     enum AVColorRange rng = frame->color_range;
     if (rng == AVCOL_RANGE_UNSPECIFIED && st) rng = st->codecpar->color_range;
 
+#if defined(__APPLE__)
     if (pixbuf && trc == AVCOL_TRC_UNSPECIFIED) {
         CFTypeRef tf = CVBufferCopyAttachment(pixbuf, kCVImageBufferTransferFunctionKey, NULL);
         if (tf) {
@@ -284,11 +315,20 @@ static void dk_shim_build_color_uniforms(
             CFRelease(tf);
         }
     }
+#endif
 
+    // ADR-008 4.3: `rng` (AVFrame::color_range, falling back to the stream's
+    // codecpar::color_range above) is already the AVFrame-derived primary signal here;
+    // the pixbuf full-range pixel-format checks are the same kind of defensive OR
+    // fallback as the bit-depth check above, kept until hardware-verified removable.
+#if defined(__APPLE__)
     bool full_range = (rng == AVCOL_RANGE_JPEG ||
                        pf == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
                        pf == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange ||
                        pf == 0x78663230);
+#else
+    bool full_range = (rng == AVCOL_RANGE_JPEG);
+#endif
     u->is_full_range = full_range ? 1 : 0;
 
     if (trc == AVCOL_TRC_SMPTE2084) {
@@ -501,7 +541,7 @@ static void dk_shim_build_color_uniforms(
     }
 }
 
-CVPixelBufferRef dk_shim_process_video_frame(
+DKNativeFrameRef dk_shim_process_video_frame(
     const void* frame_raw, const void* fmt_raw, int32_t video_stream_idx,
     uint8_t stream_dovi_profile, double fallback_fps, double prev_pts,
     double drop_until_pts, bool* out_dropped, double* out_pts,
@@ -535,6 +575,7 @@ CVPixelBufferRef dk_shim_process_video_frame(
         return NULL;
     }
 
+#if defined(__APPLE__)
     bool is_hw = (frame->format == AV_PIX_FMT_VIDEOTOOLBOX);
     if (out_is_hw) *out_is_hw = is_hw;
 
@@ -637,149 +678,108 @@ CVPixelBufferRef dk_shim_process_video_frame(
         );
     }
     return pixbuf;
-}
+#else
+    // Windows: D3D11VA hw passthrough not implemented yet (ADR-008/009 pending);
+    // always take the software-decode path and pack into a heap-owned DKFrame
+    // (2-plane NV12/P010), mirroring the Apple software branch's pixel packing
+    // 1:1 so dk_frame_get_desc() exposes the exact same layout CVPixelBuffer gave.
+    if (out_is_hw) *out_is_hw = false;
 
-void dk_plat_video_release_sw_resources(void** sws, void** pool) {
-    if (sws && *sws) {
-        sws_freeContext((struct SwsContext*)(*sws));
-        *sws = NULL;
-    }
-    if (pool && *pool) {
-        CVPixelBufferPoolRelease((CVPixelBufferPoolRef)(*pool));
-        *pool = NULL;
-    }
-}
+    int width = frame->width;
+    int height = frame->height;
+    if (width <= 0 || height <= 0) return NULL;
 
-void dk_plat_frame_retain(CVPixelBufferRef pb) {
-    if (pb) CVPixelBufferRetain(pb);
-}
+    const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get((enum AVPixelFormat)frame->format);
+    bool is_high_depth = (desc && desc->comp[0].depth > 8);
+    enum AVPixelFormat dst_av_fmt = is_high_depth ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12;
 
-void dk_plat_frame_release(CVPixelBufferRef pb) {
-    if (pb) CVPixelBufferRelease(pb);
-}
+    bool can_direct_yuv420p = (frame->format == AV_PIX_FMT_YUV420P) &&
+                              (width & 1) == 0 && (height & 1) == 0 &&
+                              frame->linesize[0] > 0 && frame->linesize[1] > 0 && frame->linesize[2] > 0;
+    bool can_direct_p010 = (frame->format == AV_PIX_FMT_YUV420P10LE) &&
+                           (width & 1) == 0 && (height & 1) == 0 &&
+                           frame->linesize[0] > 0 && frame->linesize[1] > 0 && frame->linesize[2] > 0;
 
-CGImageRef dk_shim_extract_thumbnail(const char* path, double target_sec) {
-    if (!path || !path[0]) return NULL;
-
-    void* fmt_raw = NULL;
-    void* disc_avio = NULL;
-    void* disc_ctx = NULL;
-    if (!dk_disc_open_thumbnail_input(path, &fmt_raw, &disc_avio, &disc_ctx)) {
-        return NULL;
-    }
-    AVFormatContext* fmt_ctx = (AVFormatContext*)fmt_raw;
-
-    int video_stream_idx = av_find_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
-    if (video_stream_idx < 0) {
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-
-    AVStream* st = fmt_ctx->streams[video_stream_idx];
-    const AVCodec* decoder = avcodec_find_decoder(st->codecpar->codec_id);
-    if (!decoder) {
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-
-    AVCodecContext* codec_ctx = avcodec_alloc_context3(decoder);
-    if (!codec_ctx) {
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-    if (avcodec_parameters_to_context(codec_ctx, st->codecpar) < 0) {
-        avcodec_free_context(&codec_ctx);
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-    codec_ctx->thread_count = 2;
-    if (avcodec_open2(codec_ctx, decoder, NULL) < 0) {
-        avcodec_free_context(&codec_ctx);
-        dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-        return NULL;
-    }
-
-    if (target_sec > 0.05) {
-        dk_shim_seek_format(fmt_raw, disc_ctx, target_sec, true);
-        avcodec_flush_buffers(codec_ctx);
-    }
-
-    AVPacket* pkt = av_packet_alloc();
-    AVFrame* frame = av_frame_alloc();
-    bool got_frame = false;
-
-    int max_total_pkts = 1500;
-    int max_video_pkts = 120;
-    while (max_total_pkts-- > 0 && max_video_pkts > 0 && av_read_frame(fmt_ctx, pkt) >= 0) {
-        if (pkt->stream_index == video_stream_idx) {
-            max_video_pkts--;
-            if (avcodec_send_packet(codec_ctx, pkt) == 0) {
-                if (avcodec_receive_frame(codec_ctx, frame) == 0) {
-                    got_frame = true;
-                    av_packet_unref(pkt);
-                    break;
-                }
-            }
-        }
-        av_packet_unref(pkt);
-    }
-    if (!got_frame) {
-        avcodec_send_packet(codec_ctx, NULL);
-        if (avcodec_receive_frame(codec_ctx, frame) == 0) {
-            got_frame = true;
-        }
-    }
-
-    CGImageRef result_cg = NULL;
-    if (got_frame && frame->width > 0 && frame->height > 0) {
-        int src_w = frame->width;
-        int src_h = frame->height;
-        int dst_w = src_w;
-        int dst_h = src_h;
-        if (dst_w > 640) {
-            dst_h = (dst_h * 640) / dst_w;
-            dst_w = 640;
-        }
-        dst_w = (dst_w / 2) * 2;
-        dst_h = (dst_h / 2) * 2;
-        if (dst_w < 16) dst_w = 16;
-        if (dst_h < 16) dst_h = 16;
-
-        struct SwsContext* sws = sws_getContext(
-            src_w, src_h, (enum AVPixelFormat)frame->format,
-            dst_w, dst_h, AV_PIX_FMT_RGBA,
-            SWS_FAST_BILINEAR, NULL, NULL, NULL
+    struct SwsContext* sws = (struct SwsContext*)(*inout_sws);
+    if (!can_direct_yuv420p && !can_direct_p010) {
+        sws = sws_getCachedContext(
+            sws, width, height, (enum AVPixelFormat)frame->format,
+            width, height, dst_av_fmt, SWS_FAST_BILINEAR, NULL, NULL, NULL
         );
-        if (sws) {
-            size_t byte_len = (size_t)dst_w * (size_t)dst_h * 4;
-            uint8_t* rgba_data = (uint8_t*)malloc(byte_len);
-            if (rgba_data) {
-                uint8_t* dst_data[4] = { rgba_data, NULL, NULL, NULL };
-                int dst_linesize[4] = { dst_w * 4, 0, 0, 0 };
-                sws_scale(sws, (const uint8_t* const*)frame->data, frame->linesize, 0, src_h, dst_data, dst_linesize);
-
-                CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-                CFDataRef cf_data = CFDataCreate(kCFAllocatorDefault, rgba_data, (CFIndex)byte_len);
-                CGDataProviderRef provider = CGDataProviderCreateWithCFData(cf_data);
-
-                result_cg = CGImageCreate(
-                    (size_t)dst_w, (size_t)dst_h, 8, 32, (size_t)(dst_w * 4), cs,
-                    (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrderDefault,
-                    provider, NULL, true, kCGRenderingIntentDefault
-                );
-
-                CGDataProviderRelease(provider);
-                CFRelease(cf_data);
-                CGColorSpaceRelease(cs);
-                free(rgba_data);
-            }
-            sws_freeContext(sws);
-        }
+        *inout_sws = sws;
+        if (!sws) return NULL;
     }
 
-    av_frame_free(&frame);
-    av_packet_free(&pkt);
-    avcodec_free_context(&codec_ctx);
-    dk_shim_close_format(&fmt_raw, &disc_avio, &disc_ctx);
-    return result_cg;
+    size_t bpp = is_high_depth ? 2 : 1;
+    int dst_y_stride = width * (int)bpp;
+    int dst_uv_stride = dst_y_stride;
+    size_t y_size = (size_t)dst_y_stride * (size_t)height;
+    size_t uv_size = (size_t)dst_uv_stride * (size_t)(height / 2);
+
+    DKFrame* dkf = (DKFrame*)calloc(1, sizeof(DKFrame));
+    if (!dkf) return NULL;
+    uint8_t* plane_buf = (uint8_t*)av_malloc(y_size + uv_size);
+    if (!plane_buf) {
+        free(dkf);
+        return NULL;
+    }
+    uint8_t* dst_y = plane_buf;
+    uint8_t* dst_uv = plane_buf + y_size;
+
+    if (can_direct_yuv420p) {
+        for (int y = 0; y < height; y++) {
+            memcpy(dst_y + (size_t)y * (size_t)dst_y_stride, frame->data[0] + (size_t)y * (size_t)frame->linesize[0], (size_t)width);
+        }
+        int cw = width >> 1;
+        int ch = height >> 1;
+        for (int y = 0; y < ch; y++) {
+            const uint8_t* u = frame->data[1] + (size_t)y * (size_t)frame->linesize[1];
+            const uint8_t* v = frame->data[2] + (size_t)y * (size_t)frame->linesize[2];
+            uint8_t* uv = dst_uv + (size_t)y * (size_t)dst_uv_stride;
+            for (int x = 0; x < cw; x++) {
+                uv[2 * x] = u[x];
+                uv[2 * x + 1] = v[x];
+            }
+        }
+    } else if (can_direct_p010) {
+        for (int y = 0; y < height; y++) {
+            const uint16_t* sy = (const uint16_t*)(frame->data[0] + (size_t)y * (size_t)frame->linesize[0]);
+            uint16_t* dy = (uint16_t*)(dst_y + (size_t)y * (size_t)dst_y_stride);
+            for (int x = 0; x < width; x++) {
+                dy[x] = (uint16_t)(sy[x] << 6);
+            }
+        }
+        int cw = width >> 1;
+        int ch = height >> 1;
+        for (int y = 0; y < ch; y++) {
+            const uint16_t* su = (const uint16_t*)(frame->data[1] + (size_t)y * (size_t)frame->linesize[1]);
+            const uint16_t* sv = (const uint16_t*)(frame->data[2] + (size_t)y * (size_t)frame->linesize[2]);
+            uint16_t* duv = (uint16_t*)(dst_uv + (size_t)y * (size_t)dst_uv_stride);
+            for (int x = 0; x < cw; x++) {
+                duv[2 * x] = (uint16_t)(su[x] << 6);
+                duv[2 * x + 1] = (uint16_t)(sv[x] << 6);
+            }
+        }
+    } else {
+        uint8_t* dst_data[4] = { dst_y, dst_uv, NULL, NULL };
+        int dst_linesize[4] = { dst_y_stride, dst_uv_stride, 0, 0 };
+        sws_scale(sws, (const uint8_t* const*)frame->data, frame->linesize, 0, height, dst_data, dst_linesize);
+    }
+
+    dkf->plane_buf = plane_buf;
+    dkf->width = width;
+    dkf->height = height;
+    dkf->y_stride = dst_y_stride;
+    dkf->uv_stride = dst_uv_stride;
+    dkf->kind = is_high_depth ? DK_FRAME_CPU_P010 : DK_FRAME_CPU_NV12;
+    dkf->refcount = 1;
+
+    if (out_color) {
+        dk_shim_build_color_uniforms(
+            frame, fmt, video_stream_idx, stream_dovi_profile, NULL,
+            out_color, out_is_hdr, out_is_dovi, out_cs_label
+        );
+    }
+    return (DKNativeFrameRef)dkf;
+#endif
 }

@@ -10,6 +10,22 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 
+[features]
+# Default on: zero behavior change for every existing build (macOS app, release,
+# `cargo build`/`cargo test` via scripts/dev.sh). Only the Windows CI unit-test job
+# (windows-kernel-rust-smoke.yml) builds with `--no-default-features` to exclude the
+# modules that call into Sources/DonbyKernelC's dk_plat_*/dk_shim_*/ass_* C FFI
+# (audio, c_api, c_api_net, demux, lifecycle, player, thumbnail, tracks, video --
+# none of them are implemented on that job, which only builds KernelRust in
+# isolation, not the C shim or the DLL). Those symbols are extern "C" declarations
+# with no Rust-side body; `cargo build` never needs to resolve them (staticlib),
+# but `cargo test` links a real executable and MSVC's link.exe -- unlike macOS's
+# ld64 -- resolves every referenced symbol before any dead-code stripping, so an
+# unimplemented one fails the link even though no test calls it. See ADR-008.
+default = ["full-kernel"]
+full-kernel = []
+
+
 [profile.release]
 opt-level = 3
 codegen-units = 1

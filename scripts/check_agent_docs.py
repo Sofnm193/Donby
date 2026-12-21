@@ -105,7 +105,7 @@ BACKTICK_RE = re.compile(r"`([^`\n]+)`")
 SECTION1_RE = re.compile(r"^##\s+1\.\s+.*?(?=^##\s+2\.\s+|\Z)", re.MULTILINE | re.DOTALL)
 SECTION2_RE = re.compile(r"^##\s+2\.\s+.*?(?=^##\s+3\.\s+|\Z)", re.MULTILINE | re.DOTALL)
 LAST_SYNCED_RE = re.compile(r">\s*Last synced:\s*`v(\d+\.\d+\.\d+)`")
-FILE_EXTS = (".swift", ".rs", ".c", ".h", ".sh", ".py", ".yml")
+FILE_EXTS = (".swift", ".rs", ".c", ".h", ".sh", ".py", ".yml", ".ps1")
 
 
 def run_git(root: Path, *args: str, check: bool = True) -> str:

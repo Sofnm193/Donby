@@ -1,6 +1,6 @@
 # App Sub-Map: Server, Files, Settings, Downloads & Utility Views
 
-> Last synced: `v2.2.30`. Parent: [app/INDEX.md](INDEX.md). Covers `ServerViews.swift`, `ServerConfigSheet.swift`, `Sources/DonbyApp/Views/*`, and `Sources/DonbyApp/WatchParty/*`.
+> Last synced: `v2.2.39`. Parent: [app/INDEX.md](INDEX.md). Covers `ServerViews.swift`, `ServerConfigSheet.swift`, `Sources/DonbyApp/Views/*`, and `Sources/DonbyApp/WatchParty/*`.
 
 ## 1. File Inventory & Responsibilities
 - **Servers & Line Switching**:

@@ -11,7 +11,7 @@ pub const CHUNK_SIZE_DEFAULT: usize = 524_288;
 // SEEK_DATA/SEEK_HOLE sparse-file queries and physical-RAM detection now live in
 // `crate::platform` (see ADR-008); re-exported here with their original names so
 // existing call sites (`disk_store.rs`, `disk_reconcile.rs`) are unaffected.
-pub use crate::platform::{enumerate_allocated_extents, is_byte_range_allocated, read_exact_at, write_all_at};
+pub use crate::platform::{enumerate_allocated_extents, is_byte_range_allocated};
 
 /// Returns the L1 GlobalSlabPool byte budget tiered by physical system RAM:
 /// - `< 16 GiB` -> `96 MiB`

@@ -111,27 +111,13 @@ pub fn default_cjk_font() -> &'static str {
     "PingFang SC"
 }
 
-/// Reads exactly `buf.len()` bytes starting at `offset`, without moving the file's cursor.
-/// Thin wrapper over `std::os::unix::fs::FileExt::read_exact_at` so call sites in `net/`
-/// never import a Unix-only trait directly (ADR-008 confinement rule).
-pub fn read_exact_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
-    file.read_exact_at(buf, offset)
-}
-
-/// Writes all of `buf` starting at `offset`, without moving the file's cursor.
-/// Thin wrapper over `std::os::unix::fs::FileExt::write_all_at` so call sites in `net/`
-/// never import a Unix-only trait directly (ADR-008 confinement rule).
-pub fn write_all_at(file: &std::fs::File, buf: &[u8], offset: u64) -> std::io::Result<()> {
-    file.write_all_at(buf, offset)
-}
-
 /// Checks whether `[offset, offset + length)` is backed by allocated disk blocks
 /// (not past EOF and not inside an unallocated APFS sparse hole).
-pub fn is_byte_range_allocated(file: &std::fs::File, file_size: u64, offset: u64, length: u64) -> bool {
+pub fn is_byte_range_allocated(fd: i64, file_size: u64, offset: u64, length: u64) -> bool {
+    let fd = fd as i32;
     if length == 0 || offset.saturating_add(length) > file_size {
         return false;
     }
-    let fd = file.as_raw_fd();
     let off_i64 = match i64::try_from(offset) {
         Ok(v) => v,
         Err(_) => return false,
@@ -153,11 +139,11 @@ pub fn is_byte_range_allocated(file: &std::fs::File, file_size: u64, offset: u64
 
 /// Enumerates all allocated (non-hole) `[start, end)` byte extents in `fd`.
 /// Returns `None` if the underlying filesystem does not support `SEEK_DATA`/`SEEK_HOLE`.
-pub fn enumerate_allocated_extents(file: &std::fs::File, logical_size: u64) -> Option<Vec<(u64, u64)>> {
+pub fn enumerate_allocated_extents(fd: i64, logical_size: u64) -> Option<Vec<(u64, u64)>> {
+    let fd = fd as i32;
     if logical_size == 0 {
         return Some(Vec::new());
     }
-    let fd = file.as_raw_fd();
     let mut extents = Vec::new();
     let mut pos: u64 = 0;
     while pos < logical_size {
@@ -190,6 +176,33 @@ pub fn enumerate_allocated_extents(file: &std::fs::File, logical_size: u64) -> O
     Some(extents)
 }
 
+/// Returns the raw OS file descriptor for `file` as a platform-neutral `i64` (POSIX `fd`
+/// on macOS/Linux, a `HANDLE` cast to `i64` on Windows). Callers outside `platform/` must
+/// use this instead of `AsRawFd`/`AsRawHandle` directly, per ADR-008.
+pub fn raw_descriptor(file: &std::fs::File) -> i64 {
+    file.as_raw_fd() as i64
+}
+
+/// Reads exactly `buf.len()` bytes from `file` at `offset` without moving the shared file
+/// cursor. Platform-neutral wrapper around `FileExt::read_exact_at`.
+pub fn read_exact_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+    file.read_exact_at(buf, offset)
+}
+
+/// Writes all of `buf` to `file` at `offset` without moving the shared file cursor.
+/// Platform-neutral wrapper around `FileExt::write_all_at`.
+pub fn write_all_at(file: &std::fs::File, buf: &[u8], offset: u64) -> std::io::Result<()> {
+    file.write_all_at(buf, offset)
+}
+
+/// No-op on Unix: a freshly created/truncate-extended file on APFS/most Linux filesystems
+/// is sparse by default -- there is no separate "mark this file sparse" step the way NTFS
+/// requires `FSCTL_SET_SPARSE`. Exists only so cross-platform callers (e.g.
+/// `disk_reconcile.rs`) can call one PAL function unconditionally after opening
+/// `media.bin`'s write handle, on both platforms.
+pub fn mark_sparse_if_supported(_fd: i64) -> bool {
+    true
+}
 
 #[cfg(test)]
 mod tests {
@@ -212,12 +225,13 @@ mod tests {
         let path = temp_path("bounds");
         let file = File::create(&path).unwrap();
         file.set_len(16).unwrap();
+        let fd = raw_descriptor(&file);
         // Zero-length range.
-        assert!(!is_byte_range_allocated(&file, 16, 0, 0));
+        assert!(!is_byte_range_allocated(fd, 16, 0, 0));
         // 10 + 10 = 20 > file_size (16).
-        assert!(!is_byte_range_allocated(&file, 16, 10, 10));
+        assert!(!is_byte_range_allocated(fd, 16, 10, 10));
         // offset + length overflows u64; saturating_add must not panic and must reject.
-        assert!(!is_byte_range_allocated(&file, 16, u64::MAX - 1, 10));
+        assert!(!is_byte_range_allocated(fd, 16, u64::MAX - 1, 10));
         drop(file);
         let _ = std::fs::remove_file(&path);
     }
@@ -228,7 +242,8 @@ mod tests {
         let mut file = File::create(&path).unwrap();
         file.write_all(&[7u8; 4096]).unwrap();
         file.sync_all().unwrap();
-        assert!(is_byte_range_allocated(&file, 4096, 0, 4096));
+        let fd = raw_descriptor(&file);
+        assert!(is_byte_range_allocated(fd, 4096, 0, 4096));
         drop(file);
         let _ = std::fs::remove_file(&path);
     }
@@ -237,14 +252,9 @@ mod tests {
     fn enumerate_allocated_extents_empty_for_zero_size() {
         let path = temp_path("empty");
         let file = File::create(&path).unwrap();
-        assert_eq!(enumerate_allocated_extents(&file, 0), Some(Vec::new()));
+        let fd = raw_descriptor(&file);
+        assert_eq!(enumerate_allocated_extents(fd, 0), Some(Vec::new()));
         drop(file);
         let _ = std::fs::remove_file(&path);
     }
 }
-
-/// No-op on Unix: a hole-punched/truncate-extended region on APFS/most Linux filesystems
-/// is sparse by default -- there is no separate "mark this file sparse" step the way NTFS
-/// requires `FSCTL_SET_SPARSE`. Exists only so cross-platform callers (e.g. `disk_reconcile.rs`)
-/// can call one PAL function unconditionally after creating/opening `media.bin`.
-pub fn mark_sparse_if_supported(_file: &std::fs::File) {}

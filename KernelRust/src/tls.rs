@@ -361,6 +361,12 @@ impl PreparedRemoteOpen {
 mod tests {
     use super::*;
 
+    // Rewritten to be genuinely cross-platform: writes its own temp CA file and never
+    // touches a real OS certificate path, unlike the original version of this test (which
+    // hardcoded and asserted on "/etc/ssl/cert.pem" -- that failed outright on the first
+    // real Windows/NTFS CI run, since the path does not exist there). No #[cfg(unix)] gate
+    // needed or wanted: this exercises resolve_system_ca_file_with's pure candidate-list-scan
+    // logic, which has no platform branching, so it should run -- and does -- on every target.
     #[test]
     fn resolve_system_ca_file_with_prefers_valid_env_then_first_existing_candidate() {
         // Portable across macOS/Linux/Windows: does not depend on any real OS
