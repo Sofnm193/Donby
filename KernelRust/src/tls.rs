@@ -367,6 +367,13 @@ impl PreparedRemoteOpen {
 mod tests {
     use super::*;
 
+    // Unix-only: DEFAULT_CA_CANDIDATES / ca_bundle_candidates() is a macOS+Linux-specific
+    // list of real on-disk paths (/etc/ssl/cert.pem and friends); Windows's
+    // platform::ca_bundle_candidates() returns an empty slice by design (schannel/OS cert
+    // store instead -- see ADR-008 section 4.5), so this test has no meaningful Windows
+    // equivalent and would always fail there on a real runner (confirmed: the first real
+    // Windows/NTFS run of this suite failed here with left: None, right: Some("/etc/ssl/cert.pem")).
+    #[cfg(unix)]
     #[test]
     fn resolve_system_ca_file_finds_macos_system_cert_when_env_missing_or_invalid() {
         let resolved_unset = resolve_system_ca_file_with(None, DEFAULT_CA_CANDIDATES);
