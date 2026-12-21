@@ -1,7 +1,7 @@
 # ADR-008: Windows Port UI Layer Choice & Kernel Platform Abstraction
 
 ## Status
-Proposed
+Accepted
 
 ## Context
 Donby is being considered for a Windows port. The kernel (`KernelRust` + `Sources/DonbyKernelC`) exposes a frozen C ABI (`donby_kernel.h`) that is largely platform-agnostic already: demuxing, A/V sync, subtitle engine, 2A scheduling, and slab allocation have no OS dependency. The platform-specific surface is concentrated in a small number of files:
