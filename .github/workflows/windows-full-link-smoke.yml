@@ -233,14 +233,25 @@ jobs:
           )
           echo Full kernel link succeeded.
 
-      - name: Copy FFmpeg shared DLLs next to the test harness (lgpl-shared build)
+      - name: Copy runtime DLLs next to the test harness (FFmpeg lgpl-shared + libbluray/libudfread meson shared build)
         shell: pwsh
         env:
           FFBIN: ${{ steps.ffmpeg-paths.outputs.bin }}
+          DEPSPREFIX: ${{ runner.temp }}\donby-deps-windows
         run: |
           $ErrorActionPreference = "Stop"
+          # FFmpeg (BtbN lgpl-shared): avformat/avcodec/avutil/swresample/swscale/avfilter/avdevice are
+          # real DLLs, only linked above via small import .lib stubs.
           Copy-Item -Path (Join-Path $env:FFBIN "*.dll") -Destination . -Force
-          Write-Host "==> Copied FFmpeg DLLs from $env:FFBIN into $(Get-Location):"
+          # build_media_deps_windows.ps1 passes meson -Ddefault_library=shared, so libbluray/libudfread
+          # (bluray.lib/udfread.lib linked above) are ALSO import libs for real DLLs
+          # (bluray-*.dll/udfread-*.dll) under <DepsPrefix>\bin, not static archives -- unlike
+          # libass + its own dependency chain (freetype/fribidi/harfbuzz/libpng/zlib/icu), which are
+          # all genuinely static .a and need no DLL at runtime.
+          $depsBin = Join-Path $env:DEPSPREFIX "bin"
+          if (-not (Test-Path $depsBin)) { throw "deps bin dir not found: $depsBin" }
+          Copy-Item -Path (Join-Path $depsBin "*.dll") -Destination . -Force
+          Write-Host "==> Copied runtime DLLs from $env:FFBIN and $depsBin into $(Get-Location):"
           Get-ChildItem . -Filter *.dll | ForEach-Object { Write-Host "    $($_.Name)" }
 
       - name: Run full kernel link smoke test
