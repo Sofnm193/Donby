@@ -193,3 +193,12 @@ pub fn write_all_at(file: &std::fs::File, buf: &[u8], offset: u64) -> std::io::R
     file.write_all_at(buf, offset)
 }
 
+/// No-op on Unix: a freshly created/truncate-extended file on APFS/most Linux filesystems
+/// is sparse by default -- there is no separate "mark this file sparse" step the way NTFS
+/// requires `FSCTL_SET_SPARSE`. Exists only so cross-platform callers (e.g.
+/// `disk_reconcile.rs`) can call one PAL function unconditionally after opening
+/// `media.bin`'s write handle, on both platforms.
+pub fn mark_sparse_if_supported(_fd: i64) -> bool {
+    true
+}
+

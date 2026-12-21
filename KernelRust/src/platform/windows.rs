@@ -85,6 +85,7 @@ struct FileAllocatedRangeBuffer {
 
 const FSCTL_QUERY_ALLOCATED_RANGES: u32 = 0x000940CF;
 const ERROR_MORE_DATA: u32 = 234;
+const FSCTL_SET_SPARSE: u32 = 0x000900C4;
 
 extern "system" {
     fn DeviceIoControl(
@@ -148,31 +149,53 @@ fn query_allocated_ranges(
     }
 }
 
-/// Checks whether `[offset, offset + length)` is fully backed by allocated disk blocks, via
-/// `FSCTL_QUERY_ALLOCATED_RANGES`. `fd` must be a `HANDLE` cast to an integer (see
-/// `raw_descriptor`). Returns `false` (safe fallback) if the query is unsupported on this
-/// volume or the handle/range is invalid.
-pub fn is_byte_range_allocated(fd: i64, file_size: u64, offset: u64, length: u64) -> bool {
-    if length == 0 || offset >= file_size {
-        return false;
-    }
-    let handle = fd as *mut c_void;
-    let ranges = match query_allocated_ranges(handle, 0, file_size) {
-        Some(r) => r,
-        None => return false,
-    };
-    let want_end = offset + length;
-    for r in &ranges {
+/// Returns `true` if `ranges` (sorted ascending, non-overlapping -- the contract
+/// `FSCTL_QUERY_ALLOCATED_RANGES` guarantees) fully cover `[start, end)` with no gap,
+/// accumulating coverage across multiple adjacent/overlapping ranges rather than requiring
+/// a single reported range to contain the whole span by itself -- Windows may report one
+/// contiguous allocated region as several adjacent ranges.
+fn ranges_cover(ranges: &[FileAllocatedRangeBuffer], start: u64, end: u64) -> bool {
+    let mut cursor = start;
+    for r in ranges {
         if r.file_offset < 0 || r.length < 0 {
             continue;
         }
         let r_start = r.file_offset as u64;
-        let r_end = r_start + r.length as u64;
-        if r_start <= offset && want_end <= r_end {
+        let r_end = r_start.saturating_add(r.length as u64);
+        if r_start > cursor {
+            return false;
+        }
+        if r_end > cursor {
+            cursor = r_end;
+        }
+        if cursor >= end {
             return true;
         }
     }
-    false
+    cursor >= end
+}
+
+/// Checks whether `[offset, offset + length)` is fully backed by allocated disk blocks, via
+/// `FSCTL_QUERY_ALLOCATED_RANGES`. `fd` must be a `HANDLE` cast to an integer (see
+/// `raw_descriptor`). Returns `false` (safe fallback) if the query is unsupported on this
+/// volume or the handle/range is invalid.
+///
+/// Queries only `[offset, offset + length)` -- not the whole file -- so this stays bounded
+/// rather than scaling with file size/fragmentation on a path that is called per-chunk in
+/// the reconcile loop. Accumulates coverage across multiple ranges (see `ranges_cover`)
+/// instead of requiring one single reported range to fully contain the span, since Windows
+/// may report one contiguous allocated region as several adjacent ranges.
+pub fn is_byte_range_allocated(fd: i64, file_size: u64, offset: u64, length: u64) -> bool {
+    if length == 0 || offset.saturating_add(length) > file_size {
+        return false;
+    }
+    let handle = fd as *mut c_void;
+    let want_end = offset + length;
+    let ranges = match query_allocated_ranges(handle, offset, want_end) {
+        Some(r) => r,
+        None => return false,
+    };
+    ranges_cover(&ranges, offset, want_end)
 }
 
 /// Enumerates allocated (non-hole) byte extents covering `[0, logical_size)`, via
@@ -201,6 +224,38 @@ pub fn enumerate_allocated_extents(fd: i64, logical_size: u64) -> Option<Vec<(u6
 /// `platform::unix::raw_descriptor` -- see ADR-008.
 pub fn raw_descriptor(file: &std::fs::File) -> i64 {
     file.as_raw_handle() as i64
+}
+
+/// Marks the file behind `fd` (a `HANDLE` cast to `i64` -- see `raw_descriptor`) as
+/// NTFS-sparse via `FSCTL_SET_SPARSE`, so `FSCTL_QUERY_ALLOCATED_RANGES` reports real
+/// hole/allocated-extent information for it instead of treating an ordinary (never marked
+/// sparse) file as having no allocated ranges at all -- confirmed on a real
+/// `x86_64-pc-windows-msvc` CI run: `is_byte_range_allocated`/`enumerate_allocated_extents`
+/// reported `false`/no ranges for a freshly-written ordinary file until this was wired in.
+/// ADR-008's `SparseFile::open_or_create` design (section 3) already calls for this step.
+///
+/// Best-effort: silently does nothing when the control code itself fails (e.g. FAT32/exFAT,
+/// which don't support NTFS sparse files, or a network share) -- callers should treat a
+/// failed mark the same way they already treat an unsupported `FSCTL_QUERY_ALLOCATED_RANGES`
+/// call: `is_byte_range_allocated`/`enumerate_allocated_extents` degrade to `false`/`None`.
+/// Idempotent: safe to call on a file that is already sparse, or every time `media.bin`'s
+/// write handle is (re-)opened.
+pub fn mark_sparse_if_supported(fd: i64) -> bool {
+    let handle = fd as *mut c_void;
+    let mut bytes_returned: u32 = 0;
+    let ok = unsafe {
+        DeviceIoControl(
+            handle,
+            FSCTL_SET_SPARSE,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut bytes_returned as *mut u32,
+            std::ptr::null_mut(),
+        )
+    };
+    ok != 0
 }
 
 /// Reads exactly `buf.len()` bytes from `file` at `offset`. Windows `FileExt::seek_read`
@@ -237,4 +292,88 @@ pub fn write_all_at(file: &std::fs::File, buf: &[u8], offset: u64) -> std::io::R
         written += n;
     }
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::OpenOptions;
+    use std::io::Write;
+
+    fn temp_path(name: &str) -> std::path::PathBuf {
+        let mut p = std::env::temp_dir();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        p.push(format!("donby_pal_windows_test_{}_{}_{}", std::process::id(), name, nanos));
+        p
+    }
+
+    #[test]
+    fn is_byte_range_allocated_rejects_zero_length_and_out_of_bounds() {
+        let path = temp_path("bounds");
+        let file = OpenOptions::new().create(true).write(true).read(true).open(&path).unwrap();
+        file.set_len(16).unwrap();
+        let fd = raw_descriptor(&file);
+        // Zero-length range.
+        assert!(!is_byte_range_allocated(fd, 16, 0, 0));
+        // 10 + 10 = 20 > file_size (16).
+        assert!(!is_byte_range_allocated(fd, 16, 10, 10));
+        // offset + length overflows u64; saturating_add must not panic and must reject.
+        assert!(!is_byte_range_allocated(fd, 16, u64::MAX - 1, 10));
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn is_byte_range_allocated_true_for_freshly_written_region() {
+        let path = temp_path("alloc");
+        // GENERIC_READ matters here, not just GENERIC_WRITE: FSCTL_QUERY_ALLOCATED_RANGES
+        // requires read access on the handle and fails outright without it -- confirmed on a
+        // real x86_64-pc-windows-msvc runner -- so this uses the same OpenOptions
+        // (create + write + read) as the real media.bin write handle in disk_reconcile.rs,
+        // not File::create.
+        let mut file = OpenOptions::new().create(true).write(true).read(true).open(&path).unwrap();
+        let fd = raw_descriptor(&file);
+        // Mirrors real media.bin usage (disk_reconcile.rs calls this right after opening the
+        // write handle): without marking the file sparse first, FSCTL_QUERY_ALLOCATED_RANGES
+        // reports no allocated ranges at all for an ordinary (non-sparse) file -- confirmed by
+        // this test actually failing on a real x86_64-pc-windows-msvc runner before
+        // mark_sparse_if_supported was wired in.
+        assert!(mark_sparse_if_supported(fd));
+        file.write_all(&[7u8; 4096]).unwrap();
+        file.sync_all().unwrap();
+        assert!(is_byte_range_allocated(fd, 4096, 0, 4096));
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn is_byte_range_allocated_detects_adjacent_split_ranges_as_covered() {
+        // Regression test for the ranges_cover fix: writes two adjacent 4 KiB regions via
+        // two separate write_all_at calls (the same per-chunk pattern disk_reconcile.rs
+        // uses) and checks a query spanning both is reported allocated even if Windows
+        // reports them as two separate adjacent ranges rather than one merged range.
+        let path = temp_path("adjacent");
+        let file = OpenOptions::new().create(true).write(true).read(true).open(&path).unwrap();
+        let fd = raw_descriptor(&file);
+        assert!(mark_sparse_if_supported(fd));
+        write_all_at(&file, &[7u8; 4096], 0).unwrap();
+        write_all_at(&file, &[7u8; 4096], 4096).unwrap();
+        file.set_len(8192).unwrap();
+        file.sync_all().unwrap();
+        assert!(is_byte_range_allocated(fd, 8192, 0, 8192));
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn enumerate_allocated_extents_empty_for_zero_size() {
+        let path = temp_path("empty");
+        let file = OpenOptions::new().create(true).write(true).read(true).open(&path).unwrap();
+        let fd = raw_descriptor(&file);
+        assert_eq!(enumerate_allocated_extents(fd, 0), Some(Vec::new()));
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+    }
 }

@@ -151,6 +151,9 @@ impl DKChunkStore {
                     .read(true)
                     .open(&self.media_bin_path)
                     .ok();
+                if let Some(ref wf) = st.write_file {
+                    crate::platform::mark_sparse_if_supported(crate::platform::raw_descriptor(wf));
+                }
             }
             let off = (chunk_index as u64) * (st.chunk_size as u64);
             (p, off)
@@ -238,6 +241,9 @@ impl DKChunkStore {
                                     .read(true)
                                     .open(&self.media_bin_path)
                                     .ok();
+                                if let Some(ref wf) = st.write_file {
+                                    crate::platform::mark_sparse_if_supported(crate::platform::raw_descriptor(wf));
+                                }
                             }
                             if let Some(ref wf) = st.write_file {
                                 let off = (idx as u64) * (st.chunk_size as u64);

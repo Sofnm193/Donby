@@ -13,21 +13,25 @@ name: Windows Kernel Rust Smoke Test (cargo build + test, x86_64-pc-windows-msvc
 #     8266335), which until this workflow existed had been verified exactly
 #     once, by hand, in a one-off `cargo check` and was never run against a
 #     real NTFS volume in CI.
-#   - Runs `cargo test --no-default-features` (33 of the crate's 40 #[test]
+#   - Runs `cargo test --no-default-features` (37 of the crate's 44 #[test]
 #     fns) on the real Windows filesystem. `--no-default-features` excludes
 #     the `full-kernel` feature (on by default everywhere else -- see
 #     KernelRust/Cargo.toml), which gates out the 9 modules (audio, c_api,
 #     c_api_net, demux, lifecycle, player, thumbnail, tracks, video) that
 #     call into Sources/DonbyKernelC's dk_plat_*/dk_shim_*/ass_* C FFI --
 #     unimplemented here since this job builds KernelRust in isolation, not
-#     the C shim or the DLL. Those 9 modules carry 7 of the 40 #[test] fns
-#     (player.rs x3, tracks.rs x2, thumbnail.rs x2); the other 33, including
+#     the C shim or the DLL. Those 9 modules carry 7 of the 44 #[test] fns
+#     (player.rs x3, tracks.rs x2, thumbnail.rs x2); the other 37, including
 #     every test this job cares about below, do not touch that FFI surface.
-#     Then explicitly asserts that the two
-#     sparse-file regression tests in net/disk_reconcile.rs
-#     (`contiguous_cached_end_offset_scans_words_and_stops_at_hole`,
-#     `sparse_direct_write_and_tombstone_prevent_zombie_files`) were
-#     actually executed and passed -- not merely that the suite exited 0.
+#     (44 = 40 platform-agnostic tests plus 4 Windows-only tests in
+#     platform::windows::tests, gated `#[cfg(test)]` inside a `#[cfg(windows)]`
+#     module so they only exist/run on this job, never on macOS/Linux.)
+#     Then explicitly asserts that the two sparse-file regression tests in
+#     net/disk_reconcile.rs (`contiguous_cached_end_offset_scans_words_and_stops_at_hole`,
+#     `sparse_direct_write_and_tombstone_prevent_zombie_files`) and the
+#     ranges_cover coverage-accumulation regression test in
+#     platform/windows.rs (`is_byte_range_allocated_detects_adjacent_split_ranges_as_covered`)
+#     were actually executed and passed -- not merely that the suite exited 0.
 #   - Does NOT build Sources/DonbyKernelC (the C11 FFI shim), does NOT link
 #     donby_kernel.dll, and does NOT touch the Swift app -- see
 #     windows-disc-smoke.yml (disc-port C objects) and
@@ -111,7 +115,8 @@ jobs:
           $requiredTests = @(
             "disk_reconcile::tests::contiguous_cached_end_offset_scans_words_and_stops_at_hole",
             "disk_reconcile::tests::sparse_direct_write_and_tombstone_prevent_zombie_files",
-            "disk_store::tests::read_bytes_disk_path_and_unpinned_spill_cap"
+            "disk_store::tests::read_bytes_disk_path_and_unpinned_spill_cap",
+            "platform::windows::tests::is_byte_range_allocated_detects_adjacent_split_ranges_as_covered"
           )
           foreach ($t in $requiredTests) {
             if ($log -notmatch [regex]::Escape($t)) {
@@ -123,8 +128,8 @@ jobs:
             Write-Host "==> confirmed passed: $t"
           }
 
-          if ($log -notmatch "test result: ok\. 33 passed; 0 failed") {
-            throw "expected exactly 'test result: ok. 33 passed; 0 failed' in cargo test output (33 = 40 total minus the 7 full-kernel-gated FFI tests excluded by --no-default-features) -- actual test count changed (add/remove a test, or a feature-gating change shifted which tests compile? update this workflow's expected count alongside it) or a failure occurred"
+          if ($log -notmatch "test result: ok\. 37 passed; 0 failed") {
+            throw "expected exactly 'test result: ok. 37 passed; 0 failed' in cargo test output (37 = 44 total minus the 7 full-kernel-gated FFI tests excluded by --no-default-features; 44 = 40 platform-agnostic tests + 4 Windows-only platform::windows::tests) -- actual test count changed (add/remove a test, or a feature-gating change shifted which tests compile? update this workflow's expected count alongside it) or a failure occurred"
           }
 
-          Write-Host "==> KernelRust suite (33 of 40 tests; 7 full-kernel-gated FFI tests excluded via --no-default-features) passed on real Windows/NTFS, sparse-file backend confirmed exercised."
+          Write-Host "==> KernelRust suite (37 of 44 tests; 7 full-kernel-gated FFI tests excluded via --no-default-features) passed on real Windows/NTFS, sparse-file backend + ranges_cover coverage-accumulation fix confirmed exercised."
