@@ -104,6 +104,26 @@
 // (storage provided by the INITGUID define above): {00000003-0000-0010-8000-00AA00389B71}.
 DEFINE_GUID(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, 0x00000003, 0x0000, 0x0010, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71);
 
+// IID_IMMDeviceEnumerator/CLSID_MMDeviceEnumerator/IID_IAudioClient/
+// IID_IAudioRenderClient: mmdeviceapi.h/audioclient.h only *declare* these
+// ("EXTERN_C const IID IID_IAudioClient;" etc, no storage) -- the real
+// Windows SDK normally supplies storage via a MIDL-generated .c baked into
+// uuid.lib, but CI's diagnostic dump of uuid.lib's own symbol table showed
+// CLSID_MMDeviceEnumerator listed there as UNDEF (an unresolved external
+// uuid.lib itself carries, not a definition) -- so linking uuid.lib (still
+// on the link line as a harmless no-op) never could have resolved this.
+// INITGUID above doesn't help either: it only governs what DEFINE_GUID
+// expands to, and these four are never wrapped in a DEFINE_GUID call by the
+// SDK headers themselves. Fix: supply the storage directly, with the exact
+// byte values read back off this CI runner's own mmdeviceapi.h/audioclient.h
+// (DECLSPEC_SELECTANY from DEFINE_GUID merges harmlessly with any other
+// definition that happens to also be linked in, so this is safe even if a
+// future SDK/import-lib change starts providing these again).
+DEFINE_GUID(IID_IMMDeviceEnumerator, 0xa95664d2, 0x9614, 0x4f35, 0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6);
+DEFINE_GUID(CLSID_MMDeviceEnumerator, 0xbcde0395, 0xe52f, 0x467c, 0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e);
+DEFINE_GUID(IID_IAudioClient, 0x1cb9ad4c, 0xdbfa, 0x4c32, 0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2);
+DEFINE_GUID(IID_IAudioRenderClient, 0xf294acfc, 0x3146, 0x4483, 0xa7, 0xbf, 0xad, 0xdc, 0xa7, 0xc2, 0x60, 0xe2);
+
 #define DK_WASAPI_NUM_BUFFERS 4
 #define DK_WASAPI_BUFFER_FRAMES 1024 // 1024 stereo float frames = 8192 bytes, matching macOS's AudioQueueAllocateBuffer(aq, 8192, &b)
 #define DK_WASAPI_BUFFER_FLOATS (DK_WASAPI_BUFFER_FRAMES * 2)
