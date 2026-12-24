@@ -383,6 +383,24 @@ jobs:
           Write-Host "==> Copied runtime DLLs from $env:FFBIN and $depsBin into $(Get-Location):"
           Get-ChildItem . -Filter *.dll | ForEach-Object { Write-Host "    $($_.Name)" }
 
+      - name: Diagnose Windows Audio service and default render endpoint (cheap check before any virtual-driver work)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          Write-Host "==== Audio-related service status ===="
+          Get-Service -Name audiosrv,AudioEndpointBuilder -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String | Write-Host
+          Write-Host "==== Starting audiosrv + AudioEndpointBuilder (if not already running) ===="
+          Start-Service -Name AudioEndpointBuilder -ErrorAction SilentlyContinue
+          Start-Service -Name audiosrv -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          Write-Host "==== Audio-related service status (after start attempt) ===="
+          Get-Service -Name audiosrv,AudioEndpointBuilder -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String | Write-Host
+          Write-Host "==== PnP AudioEndpoint devices ===="
+          Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String | Write-Host
+          Write-Host "==== PnP MEDIA class devices (broader audio HW view) ===="
+          Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String | Write-Host
+          Write-Host "---done audio service/endpoint diagnosis---"
+
       - name: Run CLI playback smoke test against the synthetic clip
         shell: pwsh
         env:
