@@ -80,9 +80,9 @@ jobs:
         shell: pwsh
         run: |
           $release = Invoke-RestMethod -Uri "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest"
-          $asset = $release.assets | Where-Object { $_.name -like "ffmpeg-n*-latest-win64-lgpl-shared-*.zip" } | Select-Object -First 1
+          $asset = $release.assets | Where-Object { $_.name -like "ffmpeg-N-*-win64-lgpl-shared.zip" } | Select-Object -First 1
           if (-not $asset) {
-            throw "No ffmpeg-n*-latest-win64-lgpl-shared-*.zip asset found in BtbN/FFmpeg-Builds latest release"
+            throw "No ffmpeg-N-*-win64-lgpl-shared.zip asset found in BtbN/FFmpeg-Builds latest release"
           }
           "url=$($asset.browser_download_url)" >> $env:GITHUB_OUTPUT
           "name=$($asset.name)" >> $env:GITHUB_OUTPUT
