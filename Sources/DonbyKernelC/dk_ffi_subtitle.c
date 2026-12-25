@@ -126,6 +126,51 @@ size_t dk_shim_cf_transform_utf8(
     if (!ok) return 0;
     return strlen((const char*)dst_buf);
 }
+#elif defined(_WIN32)
+// Windows has no CFStringTransform equivalent exposed as a single call; the
+// closest built-in primitive is LCMapStringEx with LCMAP_SIMPLIFIED_CHINESE /
+// LCMAP_TRADITIONAL_CHINESE, which (per Win32 docs) requires a Chinese locale
+// name rather than LOCALE_NAME_INVARIANT. We round-trip UTF-8 -> UTF-16 (the
+// API's native width) -> LCMapStringEx -> UTF-16 -> UTF-8. Mode semantics are
+// kept identical to the __APPLE__ branch above: mode == 1 means
+// Traditional->Simplified, anything else means Simplified->Traditional.
+size_t dk_shim_cf_transform_utf8(
+    const uint8_t* src_bytes,
+    size_t src_len,
+    int32_t mode,
+    uint8_t* dst_buf,
+    size_t dst_cap
+) {
+    if (!src_bytes || src_len == 0 || mode == 0 || !dst_buf || dst_cap == 0) return 0;
+
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, (const char*)src_bytes, (int)src_len, NULL, 0);
+    if (wlen <= 0) return 0;
+    wchar_t* wbuf = (wchar_t*)malloc((size_t)wlen * sizeof(wchar_t));
+    if (!wbuf) return 0;
+    int wlen2 = MultiByteToWideChar(CP_UTF8, 0, (const char*)src_bytes, (int)src_len, wbuf, wlen);
+    if (wlen2 <= 0) { free(wbuf); return 0; }
+
+    DWORD map_flag = (mode == 1) ? LCMAP_SIMPLIFIED_CHINESE : LCMAP_TRADITIONAL_CHINESE;
+
+    int out_wlen = LCMapStringEx(
+        L"zh-CN", map_flag, wbuf, wlen2, NULL, 0, NULL, NULL, 0
+    );
+    if (out_wlen <= 0) { free(wbuf); return 0; }
+    wchar_t* out_wbuf = (wchar_t*)malloc((size_t)out_wlen * sizeof(wchar_t));
+    if (!out_wbuf) { free(wbuf); return 0; }
+    int out_wlen2 = LCMapStringEx(
+        L"zh-CN", map_flag, wbuf, wlen2, out_wbuf, out_wlen, NULL, NULL, 0
+    );
+    free(wbuf);
+    if (out_wlen2 <= 0) { free(out_wbuf); return 0; }
+
+    int out_u8len = WideCharToMultiByte(CP_UTF8, 0, out_wbuf, out_wlen2, NULL, 0, NULL, NULL);
+    if (out_u8len <= 0 || (size_t)out_u8len > dst_cap) { free(out_wbuf); return 0; }
+    int written = WideCharToMultiByte(CP_UTF8, 0, out_wbuf, out_wlen2, (char*)dst_buf, out_u8len, NULL, NULL);
+    free(out_wbuf);
+    if (written <= 0) return 0;
+    return (size_t)written;
+}
 #else
 size_t dk_shim_cf_transform_utf8(
     const uint8_t* src_bytes,
