@@ -17,6 +17,18 @@ name: Windows CLI Playback Smoke Test (real demux+decode+frame-output session)
 #
 # scripts/windows_ci/test_cli_playback.c is the harness; see its own header
 # comment for the full loop/validation logic.
+#
+# Milestone follow-up (2026-12-25): installs the Scream virtual audio driver
+# (https://github.com/duncanthrax/scream) before running the smoke test, so
+# GitHub's headless windows-latest runner has a default audio render
+# endpoint and the real WASAPI dk_plat_audio_create() render-thread path in
+# dk_ffi_audio_windows.c actually gets exercised in CI, instead of only ever
+# hitting the "no device -> fall back to system presentation clock" path.
+# Recipe follows dechamps/FlexASIO's CI (same approach referenced in
+# actions/runner#2393 and actions/runner-images#2528): Scream 4.0's shipped
+# driver signature has a known issue (duncanthrax/scream#215), so we
+# re-sign it with a fresh self-signed cert and explicitly trust that cert
+# before installing via devcon.
 on:
   workflow_dispatch: {}
 
@@ -383,7 +395,42 @@ jobs:
           Write-Host "==> Copied runtime DLLs from $env:FFBIN and $depsBin into $(Get-Location):"
           Get-ChildItem . -Filter *.dll | ForEach-Object { Write-Host "    $($_.Name)" }
 
-      - name: Diagnose Windows Audio service and default render endpoint (cheap check before any virtual-driver work)
+      - name: Download and prepare the Scream virtual audio driver (self-signed cert, works around duncanthrax/scream#215)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-WebRequest https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip -OutFile Scream4.0.zip
+          Expand-Archive -Path Scream4.0.zip -DestinationPath Scream
+          # Scream 4.0's shipped driver signature has a known validity issue
+          # (duncanthrax/scream#215), so re-sign Scream.cat with a fresh
+          # self-signed cert and explicitly trust that cert, same recipe as
+          # dechamps/FlexASIO's CI (which hits this exact same problem for the
+          # exact same reason: a headless windows-latest runner with no real
+          # audio device). makecert.exe forces an interactive password
+          # prompt, so use OpenSSL (preinstalled on windows-latest) instead.
+          openssl req -batch -verbose -x509 -newkey rsa -keyout ScreamCertificate.pvk -out ScreamCertificate.cer -nodes -extensions v3_req
+          openssl pkcs12 -export -nodes -in ScreamCertificate.cer -inkey ScreamCertificate.pvk -out ScreamCertificate.pfx -passout pass:
+          signtool sign /v /fd SHA256 /f ScreamCertificate.pfx Scream\Install\driver\x64\Scream.cat
+          if ($LASTEXITCODE -ne 0) { throw "signtool sign failed (exit $LASTEXITCODE)" }
+          # Has to be added to both stores for Windows to accept the re-signed driver.
+          Import-Certificate -FilePath ScreamCertificate.cer -CertStoreLocation Cert:\LocalMachine\root
+          Import-Certificate -FilePath ScreamCertificate.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
+          Write-Host "==> Scream driver downloaded, re-signed with a fresh self-signed cert, and the cert is now trusted."
+
+      - name: Install the Scream driver via devcon and start the Windows Audio service
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = "Stop"
+          & Scream\Install\helpers\devcon-x64.exe install Scream\Install\driver\x64\Scream.inf *Scream
+          if ($LASTEXITCODE -ne 0) { throw "devcon-x64 install of the Scream driver failed (exit $LASTEXITCODE)" }
+          Write-Host "==> Scream virtual audio render device installed."
+          # Starting from windows-2022, the Windows Audio engine isn't
+          # started by default anymore on GitHub-hosted runners.
+          net start audiosrv
+          Write-Host "==> audiosrv started."
+
+      - name: Diagnose Windows Audio service and default render endpoint (after installing Scream)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Continue"
@@ -395,7 +442,7 @@ jobs:
           Start-Sleep -Seconds 2
           Write-Host "==== Audio-related service status (after start attempt) ===="
           Get-Service -Name audiosrv,AudioEndpointBuilder -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String | Write-Host
-          Write-Host "==== PnP AudioEndpoint devices ===="
+          Write-Host "==== PnP AudioEndpoint devices (expect Scream to show up here now) ===="
           Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String | Write-Host
           Write-Host "==== PnP MEDIA class devices (broader audio HW view) ===="
           Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-String | Write-Host
@@ -416,4 +463,11 @@ jobs:
           if (-not ($output -match [regex]::Escape("cli playback smoke test OK"))) {
             throw "test_cli_playback.exe ran (exit 0) but did not print the expected marker -- output above"
           }
-          Write-Host "==> CLI playback smoke test passed: real demux+decode+frame-output session ran end to end on Windows."
+          # This is the actual point of installing Scream: confirm the real
+          # WASAPI dk_plat_audio_create() render-thread path ran, not just
+          # the designed no-device fallback (which is all prior milestone
+          # runs ever exercised on GH-hosted windows-latest).
+          if ($output -match [regex]::Escape("Falling back to system presentation clock")) {
+            throw "test_cli_playback.exe passed overall, but audio still fell back to the system clock -- Scream did not give dk_plat_audio_create a usable WASAPI render endpoint. Check the Scream install/diagnose steps above."
+          }
+          Write-Host "==> CLI playback smoke test passed: real demux+decode+frame-output session ran end to end on Windows, with the real WASAPI render path exercised (no system-clock fallback)."
