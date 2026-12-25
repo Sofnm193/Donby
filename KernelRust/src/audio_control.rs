@@ -151,6 +151,20 @@ pub(crate) fn log_aq_status(what: &str, status: i32) {
     }
 }
 
+/// Logs the result of time-pitch-preserving rate setup specifically. Unlike other AudioQueue
+/// calls routed through `log_aq_status`, `-1` here is not a surprise failure -- it is the PAL's
+/// documented "not supported" sentinel (`dk_plat_audio_create`'s `out_pitch_status`; the Windows
+/// PAL always returns -1 today because it has no time-pitch implementation yet, see ADR-008).
+/// Log that expected case at info level instead of Error so every single Windows playback start
+/// does not print what looks like a crash-worthy audio failure.
+pub(crate) fn log_pitch_status(status: i32) {
+    if status == -1 {
+        emit_log(1, "DKEngine: AudioQueue time-pitch setup not supported on this platform -- falling back to non-pitch-preserving rate change");
+    } else if status != 0 {
+        emit_log(2, &format!("DKEngine Error: AudioQueue time-pitch setup returned OSStatus {status}"));
+    }
+}
+
 /// Re-applies `rate_bits` right before Prime/Start so seek/rebuffer/track switch never lose the rate.
 pub(crate) unsafe fn reapply_rate(player: &DKPlayer, aq: *mut c_void) {
     log_aq_status("PlayRate (start)", dk_plat_audio_set_rate(aq, player.rate()));

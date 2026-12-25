@@ -125,7 +125,7 @@ impl DKPlayer {
             );
             return false;
         }
-        audio_control::log_aq_status("time-pitch setup", pitch_status);
+        audio_control::log_pitch_status(pitch_status);
         self.audio_queue_ptr.store(aq, Ordering::Release);
         self.audio_trampoline_ptr.store(tr, Ordering::Release);
         if let Ok(mut guard) = self.audio_buffers.lock() {
