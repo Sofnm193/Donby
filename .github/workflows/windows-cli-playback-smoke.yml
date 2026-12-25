@@ -426,9 +426,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "devcon-x64 install of the Scream driver failed (exit $LASTEXITCODE)" }
           Write-Host "==> Scream virtual audio render device installed."
           # Starting from windows-2022, the Windows Audio engine isn't
-          # started by default anymore on GitHub-hosted runners.
-          net start audiosrv
-          Write-Host "==> audiosrv started."
+          # started by default anymore on GitHub-hosted runners -- but on
+          # some runner images it already is. `net start` (unlike
+          # Start-Service) treats "service already started" (exit 2182) as
+          # a failure, and GitHub Actions' pwsh step wrapper then fails the
+          # whole step on that stale $LASTEXITCODE even though nothing is
+          # actually wrong and the rest of the script ran fine.
+          $svc = Get-Service -Name audiosrv -ErrorAction SilentlyContinue
+          if ($svc -and $svc.Status -eq 'Running') {
+            Write-Host "==> audiosrv already running."
+          } else {
+            Start-Service -Name audiosrv
+            Write-Host "==> audiosrv started."
+          }
 
       - name: Diagnose Windows Audio service and default render endpoint (after installing Scream)
         shell: pwsh
