@@ -15,6 +15,10 @@
 #include <CoreFoundation/CoreFoundation.h>
 #endif
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 // -----------------------------------------------------------------------------
 // Subtitle Decoder, CFStringTransform & libass Struct Accessors
 // -----------------------------------------------------------------------------
