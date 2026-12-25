@@ -34,12 +34,22 @@
 // conversion, mono/stereo channel remap, float32-or-int16 sample encoding)
 // only on the uncommon hosts where it differs from 48kHz/stereo/float32.
 //
-// No pitch-preserving time-stretch (macOS AudioQueue's
-// kAudioQueueProperty_EnableTimePitch) is implemented here -- dk_plat_audio_set_rate
-// intentionally still returns failure, same as the stub it replaces, so
-// audio_control.rs's existing failure handling is unchanged; `rate` only
-// affects a handful of logging calls there, nothing audible. Tracked as a
-// follow-up, not part of this milestone (basic audio output first).
+// Pitch-preserving time-stretch (macOS AudioQueue's
+// kAudioQueueProperty_EnableTimePitch equivalent) IS implemented here, via
+// libavfilter's `atempo` filter -- see
+// docs/agent/local/SPIKE3_AUDIO_CLOCK_TIMESTRETCH_NOTES.md for the validated
+// design and ADR-008 decision point 6 for why atempo (not a hand-written
+// WSOLA/phase-vocoder implementation). The "abuffer -> atempo -> abuffersink"
+// graph is built lazily, only the first time dk_plat_audio_set_rate actually
+// requests a non-1.0x rate (dk_wasapi_sync_rate, polled once per render-loop
+// iteration so the graph is only ever touched on the dedicated render
+// thread) -- so a session that never changes rate away from 1.0x never calls
+// into libavfilter at all and exercises the exact same code path this file
+// shipped with originally. See the dk_wasapi_* filter helper functions below
+// for the push/pull/ring-buffer mechanics; `dk_plat_audio_set_rate` only
+// stores the requested rate for the render thread to pick up, matching this
+// file's existing "entry point sets a flag/value, render thread acts on it"
+// pattern used by start/pause/reset/dispose.
 //
 // dk_plat_audio_get_sample_time() returns a monotonic SOURCE-domain sample
 // count (frames of 48kHz input consumed), not a device-native count:
@@ -97,6 +107,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+// DKWasapiBuffer/DKWasapiTrampoline/DKWasapiQueue, the DK_WASAPI_* sizing
+// defines, and the dk_wasapi_teardown_filter_graph/dk_wasapi_sync_rate/
+// dk_wasapi_push_through_filter/dk_wasapi_drain_ring prototypes now live in
+// this shared header so dk_ffi_audio_windows_timestretch.c (split out to stay
+// under AGENTS.md's 800-line cap, same precedent as dk_ffi_video_frame.c/
+// dk_ffi_video_thumbnail.c) can see the same struct layout. Must be included
+// after the INITGUID/<initguid.h> block above: it transitively pulls in
+// <guiddef.h> (via <mmdeviceapi.h>) for the first time in this translation
+// unit, and INITGUID governs what DEFINE_GUID expands to from that point on.
+#include "dk_ffi_audio_windows_internal.h"
+
 // KSDATAFORMAT_SUBTYPE_IEEE_FLOAT normally comes from <ksmedia.h>/<mmreg.h>,
 // which pull in a large chunk of the DDK-flavored KS headers not otherwise
 // needed here and are not guaranteed to be on the include path in every
@@ -124,59 +145,8 @@ DEFINE_GUID(CLSID_MMDeviceEnumerator, 0xbcde0395, 0xe52f, 0x467c, 0x8e, 0x3d, 0x
 DEFINE_GUID(IID_IAudioClient, 0x1cb9ad4c, 0xdbfa, 0x4c32, 0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2);
 DEFINE_GUID(IID_IAudioRenderClient, 0xf294acfc, 0x3146, 0x4483, 0xa7, 0xbf, 0xad, 0xdc, 0xa7, 0xc2, 0x60, 0xe2);
 
-#define DK_WASAPI_NUM_BUFFERS 4
-#define DK_WASAPI_BUFFER_FRAMES 1024 // 1024 stereo float frames = 8192 bytes, matching macOS's AudioQueueAllocateBuffer(aq, 8192, &b)
-#define DK_WASAPI_BUFFER_FLOATS (DK_WASAPI_BUFFER_FRAMES * 2)
-#define DK_WASAPI_SRC_RATE 48000
-#define DK_WASAPI_RESAMPLE_CAPACITY_FRAMES (DK_WASAPI_BUFFER_FRAMES * 4) // headroom for up to 4x upsampling (e.g. 48k -> 192k)
-
-typedef struct {
-    float data[DK_WASAPI_BUFFER_FLOATS];                        // raw 48kHz stereo PCM, filled by Rust
-    float resampled[DK_WASAPI_RESAMPLE_CAPACITY_FRAMES * 2];     // device-rate stereo PCM, computed once when popped off the pending FIFO
-    uint32_t resampled_frames;                                   // valid frames in resampled[] (0 until computed for this pop)
-    uint32_t resampled_offset;                                   // how many of resampled_frames have already been written to the device
-} DKWasapiBuffer;
-
-typedef struct {
-    void* rust_ctx;
-    DKShimAqCallbackFn cb;
-} DKWasapiTrampoline;
-
-typedef struct {
-    IMMDeviceEnumerator* enumerator;
-    IMMDevice* device;
-    IAudioClient* client;
-    IAudioRenderClient* render_client;
-    HANDLE wake_event;   // WASAPI buffer-ready event, also used as a general "re-check state" wake signal
-    HANDLE ready_event;  // one-shot: signaled once device setup in the render thread has succeeded or failed
-    HANDLE thread;
-    DWORD thread_id;
-
-    volatile LONG run_flag;      // set to 0 to ask the render thread to tear down and exit
-    volatile LONG setup_ok;      // 0 = pending, 1 = setup succeeded, -1 = setup failed (checked after ready_event)
-    volatile LONG started_flag;  // 1 once IAudioClient_Start has been called and not yet Stopped
-    volatile LONG cmd_start;     // one-shot command flags, consumed (reset to 0) by the render thread
-    volatile LONG cmd_pause;
-    volatile LONG cmd_reset;
-    volatile LONG cmd_dispose;
-    volatile float volume;       // aligned 32-bit float load/store is atomic on x86_64; no lock needed
-
-    CRITICAL_SECTION lock; // protects buffers[]/pending_* below
-    DKWasapiBuffer buffers[DK_WASAPI_NUM_BUFFERS];
-    int pending[DK_WASAPI_NUM_BUFFERS]; // FIFO of buffer indices with fresh PCM waiting to be rendered
-    int pending_head;
-    int pending_count;
-    int draining_idx; // index of the buffer currently being drained by the render thread, or -1
-
-    UINT32 engine_buffer_frames; // total frames in the WASAPI shared-mode endpoint buffer
-    UINT32 device_rate;          // engine mix format sample rate (almost always 48000, but not guaranteed)
-    UINT16 device_channels;      // engine mix format channel count (almost always 2)
-    bool device_is_float;        // true: engine mix format is IEEE float; false: 16-bit PCM int
-
-    volatile LONGLONG src_frames_consumed; // monotonic 48kHz-domain counter for dk_plat_audio_get_sample_time (aligned 64-bit load/store is atomic on x86_64)
-
-    DKWasapiTrampoline* trampoline;
-} DKWasapiQueue;
+// DKWasapiBuffer/DKWasapiTrampoline/DKWasapiQueue and the DK_WASAPI_* sizing
+// defines now live in dk_ffi_audio_windows_internal.h (included above).
 
 // ---- small helpers ----------------------------------------------------------
 
@@ -220,6 +190,12 @@ static UINT32 resample_stereo_linear(
     }
     return out_n;
 }
+
+// dk_wasapi_teardown_filter_graph/dk_wasapi_sync_rate/dk_wasapi_push_through_filter/
+// dk_wasapi_drain_ring (pitch-preserving time-stretch via libavfilter atempo,
+// see file header comment) are implemented in dk_ffi_audio_windows_timestretch.c
+// now, split out to stay under AGENTS.md's 800-line cap -- prototypes in
+// dk_ffi_audio_windows_internal.h (included above).
 
 // Writes `frames` stereo samples (from buf->resampled starting at `offset`)
 // into a WASAPI render-client buffer region, applying volume and converting
@@ -378,6 +354,8 @@ static DWORD WINAPI dk_wasapi_render_thread(LPVOID param) {
             }
             LeaveCriticalSection(&q->lock);
         }
+        dk_wasapi_sync_rate(q); // pick up any dk_plat_audio_set_rate change before this iteration's drain work
+
         if (InterlockedExchange(&q->cmd_start, 0) != 0) {
             if (InterlockedCompareExchange(&q->started_flag, 0, 0) == 0 &&
                 InterlockedCompareExchange(&q->run_flag, 0, 0) != 0) {
@@ -406,9 +384,26 @@ static DWORD WINAPI dk_wasapi_render_thread(LPVOID param) {
                 q->draining_idx = idx;
                 LeaveCriticalSection(&q->lock);
                 DKWasapiBuffer* b = &q->buffers[idx];
-                b->resampled_frames = resample_stereo_linear(
-                    b->data, DK_WASAPI_BUFFER_FRAMES, DK_WASAPI_SRC_RATE,
-                    b->resampled, DK_WASAPI_RESAMPLE_CAPACITY_FRAMES, q->device_rate);
+                if (q->filter_graph && q->applied_rate != 1.0f) {
+                    // Pitch-preserving path: push this buffer's raw 48kHz source
+                    // frames through atempo, then resample whatever stretch_ring
+                    // already has available (possibly 0 the first few pops while
+                    // atempo is still buffering internally -- see dk_wasapi_sync_rate).
+                    dk_wasapi_push_through_filter(q, b->data, DK_WASAPI_BUFFER_FRAMES);
+                    float stretched[DK_WASAPI_RESAMPLE_CAPACITY_FRAMES * 2];
+                    UINT32 stretched_frames = dk_wasapi_drain_ring(q, stretched, DK_WASAPI_RESAMPLE_CAPACITY_FRAMES);
+                    b->resampled_frames = stretched_frames > 0
+                        ? resample_stereo_linear(stretched, stretched_frames, DK_WASAPI_SRC_RATE,
+                                                  b->resampled, DK_WASAPI_RESAMPLE_CAPACITY_FRAMES, q->device_rate)
+                        : 0;
+                } else {
+                    // Unmodified original path (rate == 1.0x, or filter graph was
+                    // never built / failed to build): byte-for-byte what this file
+                    // shipped with before pitch-preserving rate change existed.
+                    b->resampled_frames = resample_stereo_linear(
+                        b->data, DK_WASAPI_BUFFER_FRAMES, DK_WASAPI_SRC_RATE,
+                        b->resampled, DK_WASAPI_RESAMPLE_CAPACITY_FRAMES, q->device_rate);
+                }
                 b->resampled_offset = 0;
                 EnterCriticalSection(&q->lock);
             }
@@ -475,8 +470,15 @@ bool dk_plat_audio_create(
     void* out_bufs[4],
     int32_t* out_pitch_status
 ) {
-    (void)rate; // time-pitch-preserving rate change is not implemented on Windows yet; see file header comment
-    if (out_pitch_status) *out_pitch_status = -1; // "not supported", matches a nonzero OSStatus failure code's logging contract
+    // Windows now implements pitch-preserving rate via libavfilter atempo (see
+    // file header comment); 0 matches noErr/success, same convention as
+    // macOS's synchronous AudioQueueSetProperty/SetParameter result. The
+    // graph itself is built lazily on the render thread (dk_wasapi_sync_rate),
+    // seeded below with this `rate` as the initial pending_rate so a caller
+    // that creates the queue already wanting a non-1.0x rate gets it applied
+    // on the very first render-loop iteration, without a redundant explicit
+    // dk_plat_audio_set_rate call.
+    if (out_pitch_status) *out_pitch_status = 0;
     if (!out_aq || !out_trampoline || !out_bufs) return false;
     *out_aq = NULL;
     *out_trampoline = NULL;
@@ -492,6 +494,8 @@ bool dk_plat_audio_create(
     q->volume = effective_vol;
     q->draining_idx = -1;
     q->run_flag = 1;
+    q->pending_rate = rate;   // dk_wasapi_sync_rate applies this on the render thread's first iteration
+    q->applied_rate = 1.0f;   // forces that first sync even if rate == 1.0 (no-op in that case: filter_graph stays NULL)
     InitializeCriticalSection(&q->lock);
 
     q->ready_event = CreateEventW(NULL, TRUE, FALSE, NULL);
@@ -600,6 +604,7 @@ void dk_plat_audio_stop_dispose(void** aq_ptr, void** trampoline_ptr) {
         CloseHandle(q->thread);
     }
     if (q->wake_event) CloseHandle(q->wake_event);
+    dk_wasapi_teardown_filter_graph(q); // safe to call even if the graph was never built (filter_graph == NULL)
     DeleteCriticalSection(&q->lock);
     *aq_ptr = NULL;
     if (trampoline_ptr && *trampoline_ptr) {
@@ -610,9 +615,11 @@ void dk_plat_audio_stop_dispose(void** aq_ptr, void** trampoline_ptr) {
 }
 
 int32_t dk_plat_audio_set_rate(void* aq_raw, float rate) {
-    (void)aq_raw;
-    (void)rate;
-    return -1; // not implemented on Windows yet; see file header comment
+    DKWasapiQueue* q = (DKWasapiQueue*)aq_raw;
+    if (!q) return -1;
+    q->pending_rate = rate; // plain aligned store; dk_wasapi_sync_rate picks this up on the render thread next iteration (async, same "entry point sets a value, render thread acts on it" pattern as cmd_start/cmd_pause/cmd_reset/cmd_dispose above)
+    if (q->wake_event) SetEvent(q->wake_event);
+    return 0;
 }
 
 void dk_plat_audio_set_volume(void* aq_raw, float vol) {

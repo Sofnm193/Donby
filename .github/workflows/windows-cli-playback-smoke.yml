@@ -243,6 +243,7 @@ jobs:
           $avutil = Resolve-FFLib "avutil"
           $swresample = Resolve-FFLib "swresample"
           $swscale = Resolve-FFLib "swscale"
+          $avfilter = Resolve-FFLib "avfilter"
 
           $bin = Join-Path $pkgRoot.FullName "bin"
           if (-not (Test-Path $bin)) { throw "bin dir (shared DLLs) not found: $bin" }
@@ -263,6 +264,7 @@ jobs:
           "avutil=$avutil" >> $env:GITHUB_OUTPUT
           "swresample=$swresample" >> $env:GITHUB_OUTPUT
           "swscale=$swscale" >> $env:GITHUB_OUTPUT
+          "avfilter=$avfilter" >> $env:GITHUB_OUTPUT
           "ffmpegexe=$ffmpegExe" >> $env:GITHUB_OUTPUT
           Write-Host "==> Resolved: $avformat | $avcodec | $avutil | $swresample | $swscale | $ffmpegExe"
 
@@ -322,7 +324,7 @@ jobs:
           set DEPSINC=%DEPSPREFIX%\include
           set KINC=Sources\DonbyKernelC\include
           set INCS=/I%KINC% /I%FFINC% /I%DEPSINC%
-          for %%F in (dk_ffi_audio dk_ffi_audio_windows dk_ffi_disc dk_ffi_disc_dvd dk_ffi_shim dk_ffi_subtitle dk_ffi_thumbnail dk_ffi_video dk_ffi_video_frame dk_ffi_video_thumbnail) do (
+          for %%F in (dk_ffi_audio dk_ffi_audio_windows dk_ffi_audio_windows_timestretch dk_ffi_disc dk_ffi_disc_dvd dk_ffi_shim dk_ffi_subtitle dk_ffi_thumbnail dk_ffi_video dk_ffi_video_frame dk_ffi_video_thumbnail) do (
             echo ==== compiling %%F.c ====
             cl /c /nologo /std:c17 /MD %INCS% /EHsc /FoSources\DonbyKernelC\%%F.obj Sources\DonbyKernelC\%%F.c
             if %ERRORLEVEL% neq 0 (
@@ -353,6 +355,7 @@ jobs:
           AVUTIL: ${{ steps.ffmpeg-paths.outputs.avutil }}
           SWRESAMPLE: ${{ steps.ffmpeg-paths.outputs.swresample }}
           SWSCALE: ${{ steps.ffmpeg-paths.outputs.swscale }}
+          AVFILTER: ${{ steps.ffmpeg-paths.outputs.avfilter }}
           DEPSPREFIX: ${{ runner.temp }}\donby-deps-windows
         run: |
           set DEPSLIB=%DEPSPREFIX%\lib
@@ -362,6 +365,7 @@ jobs:
             scripts\windows_ci\test_cli_playback.obj ^
             Sources\DonbyKernelC\dk_ffi_audio.obj ^
             Sources\DonbyKernelC\dk_ffi_audio_windows.obj ^
+            Sources\DonbyKernelC\dk_ffi_audio_windows_timestretch.obj ^
             Sources\DonbyKernelC\dk_ffi_disc.obj ^
             Sources\DonbyKernelC\dk_ffi_disc_dvd.obj ^
             Sources\DonbyKernelC\dk_ffi_shim.obj ^
@@ -371,7 +375,7 @@ jobs:
             Sources\DonbyKernelC\dk_ffi_video_frame.obj ^
             Sources\DonbyKernelC\dk_ffi_video_thumbnail.obj ^
             %RUSTLIB% ^
-            %AVFORMAT% %AVCODEC% %AVUTIL% %SWRESAMPLE% %SWSCALE% ^
+            %AVFORMAT% %AVCODEC% %AVUTIL% %SWRESAMPLE% %SWSCALE% %AVFILTER% ^
             %DEPSLIB%\libass.a %DEPSLIBASSDEPS%\libfreetype.a %DEPSLIBASSDEPS%\libfribidi.a %DEPSLIBASSDEPS%\libharfbuzz.a %DEPSLIBASSDEPS%\libharfbuzz-subset.a %DEPSLIBASSDEPS%\libpng16.a %DEPSLIBASSDEPS%\libz.a ^
             %DEPSLIB%\bluray.lib %DEPSLIB%\udfread.lib ^
             gdi32.lib user32.lib ws2_32.lib bcrypt.lib advapi32.lib userenv.lib ntdll.lib crypt32.lib secur32.lib ole32.lib shell32.lib synchronization.lib uuid.lib
